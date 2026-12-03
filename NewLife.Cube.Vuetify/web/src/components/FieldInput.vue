@@ -13,6 +13,7 @@
       density="comfortable"
       clearable
       hide-details
+      :disabled="disabled"
       class="mb-1"
       @update:model-value="(v: any) => onAreaChange(level, v)"
     />
@@ -32,6 +33,7 @@
       variant="outlined"
       density="comfortable"
       hide-details
+      :disabled="disabled"
       class="field-timespan__part"
       @update:model-value="(v: any) => onSpanChange(index, v)"
     />
@@ -43,13 +45,15 @@
     :label="label"
     color="primary"
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v)"
   />
 
+  <!-- 值集 / 字典下拉（包含枚举、LOV 列表、级联枚举） -->
   <v-select
     v-else-if="isSelect"
     :model-value="selectValue"
-    :items="options"
+    :items="filteredOptions"
     item-title="label"
     item-value="value"
     :label="label"
@@ -59,6 +63,8 @@
     density="comfortable"
     clearable
     hide-details
+    :loading="lovLoading"
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', normalizeSelectOut(v))"
   />
 
@@ -71,6 +77,7 @@
     variant="outlined"
     density="comfortable"
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v === '' || v == null ? '' : Number(v))"
   />
 
@@ -82,6 +89,7 @@
     variant="outlined"
     density="comfortable"
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v ?? '')"
   />
 
@@ -91,11 +99,17 @@
     :label="label"
     variant="outlined"
     density="comfortable"
-    rows="3"
+    :rows="wt === 'json' ? 5 : 3"
     auto-grow
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v)"
-  />
+  >
+    <template v-if="wt === 'json'" #append-inner>
+      <v-btn size="x-small" variant="text" :disabled="disabled" @click="formatJson">格式化</v-btn>
+      <v-btn size="x-small" variant="text" :disabled="disabled" @click="compressJson">压缩</v-btn>
+    </template>
+  </v-textarea>
 
   <v-text-field
     v-else-if="wt === 'password'"
@@ -105,6 +119,7 @@
     variant="outlined"
     density="comfortable"
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v)"
   />
 
@@ -115,6 +130,7 @@
     variant="outlined"
     density="comfortable"
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v)"
   >
     <template #prepend-inner>
@@ -122,28 +138,55 @@
     </template>
   </v-text-field>
 
-  <!-- 图片 / 附件：字段值即地址，给出预览与地址输入（上传由业务页处理） -->
-  <div v-else-if="wt === 'image'" class="field-image">
-    <img v-if="value" :src="value" alt="" class="field-image__preview" />
+  <!-- 图标选择：文本输入 + 候选网格 -->
+  <div v-else-if="wt === 'icon'" class="field-icon">
     <v-text-field
       :model-value="value ?? ''"
-      label="图片地址"
+      :label="label"
+      placeholder="选择或输入图标名"
       variant="outlined"
       density="comfortable"
       hide-details
+      :disabled="disabled"
       @update:model-value="(v: any) => emit('update:value', v)"
-    />
+    >
+      <template #prepend-inner>
+        <v-icon :icon="resolveIconName(value)" size="18" />
+      </template>
+    </v-text-field>
+    <div class="field-icon__grid">
+      <v-btn
+        v-for="name in iconOptions()"
+        :key="name"
+        :icon="name"
+        size="x-small"
+        variant="text"
+        :color="name === value ? 'primary' : undefined"
+        :title="name"
+        @click="emit('update:value', name)"
+      />
+    </div>
   </div>
 
-  <v-text-field
-    v-else-if="wt === 'file'"
-    :model-value="value ?? ''"
-    label="附件地址"
-    variant="outlined"
-    density="comfortable"
-    hide-details
-    @update:model-value="(v: any) => emit('update:value', v)"
-  />
+  <!-- 图片 / 附件：字段值即地址，支持上传与预览 -->
+  <div v-else-if="wt === 'image' || wt === 'file'" class="field-upload">
+    <v-img v-if="wt === 'image' && value" :src="value" width="96" height="96" contain class="field-upload__preview mb-2" alt="" />
+    <div class="d-flex align-center ga-2">
+      <v-text-field
+        :model-value="value ?? ''"
+        :label="wt === 'image' ? '图片地址' : '附件地址'"
+        variant="outlined"
+        density="comfortable"
+        hide-details
+        :disabled="disabled"
+        class="flex-grow-1"
+        @update:model-value="(v: any) => emit('update:value', v)"
+      />
+      <v-btn v-if="!disabled" variant="tonal" :loading="uploading" @click="chooseFile">上传</v-btn>
+      <v-btn v-if="value && wt === 'file'" variant="text" :href="String(value)" target="_blank" rel="noopener noreferrer">下载</v-btn>
+      <input ref="fileInput" type="file" class="hidden-input" :accept="wt === 'image' ? 'image/*' : undefined" @change="onFileChange" />
+    </div>
+  </div>
 
   <span v-else-if="wt === 'readonly'" class="text-body-1">{{ value ?? '-' }}</span>
 
@@ -156,8 +199,11 @@
     density="comfortable"
     clearable
     hide-details
+    :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v)"
   />
+
+  <div v-if="wt === 'json' && jsonError" class="text-caption text-error mt-1">{{ jsonError }}</div>
 </template>
 
 <script setup lang="ts">
@@ -170,18 +216,21 @@ import {
   splitTimeSpan,
   timeSpanUnitOfDescription,
 } from '@newlifex/cube';
-import {
-  VTextField,
-  VTextarea,
-  VSwitch,
-  VSelect,
-} from 'vuetify/components';
 import cubeApi from '@/api';
+import { iconOptions, resolveIconName } from '@/utils/icons';
+import { createLovLoader, optionsFromDataSource, type LovOption } from '@/utils/lov';
+import { toast } from '@/utils/toast';
 
 const props = defineProps<{
   field: DataField;
   value?: any;
   disabled?: boolean;
+  /** 实体路径（上传接口 = {typePath}/attachments）；为空时仅允许手填地址 */
+  uploadType?: string;
+  /** 主记录主键，编辑场景关联附件 */
+  recordId?: number | string;
+  /** 级联父字段的当前值（枚举子字典过滤） */
+  parentValue?: unknown;
 }>();
 
 const emit = defineEmits<{
@@ -193,7 +242,7 @@ const wt = computed(() => mapping.value.widget);
 const label = computed(() => props.field.displayName || props.field.name);
 
 const isSelect = computed(() => ['select', 'lov', 'lovMulti', 'mapSelect'].includes(wt.value));
-const isMulti = computed(() => wt.value === 'lovMulti' || !!mapping.value.props?.multiple);
+const isMulti = computed(() => wt.value === 'lovMulti' || !!props.field.multiple || !!mapping.value.props?.multiple);
 const isTextarea = computed(() => ['textarea', 'html', 'markdown', 'code', 'json'].includes(wt.value));
 
 const nativeDateType = computed(() => {
@@ -217,11 +266,38 @@ const inputType = computed(() => {
 
 const precisionOf = computed(() => Number(mapping.value.props?.precision ?? props.field.scale ?? 0) || 0);
 
-const options = computed(() => {
+// ── 下拉选项（本地字典优先，LOV 动态加载） ──
+const lovLoader = createLovLoader(cubeApi.client);
+const remoteOptions = ref<LovOption[]>([]);
+const lovLoading = ref(false);
+
+const localOptions = computed<LovOption[]>(() => {
   const ds = (mapping.value.props?.dataSource ?? props.field.dataSource) as Record<string, string> | undefined;
-  if (!ds) return [] as { value: string; label: string }[];
-  return Object.entries(ds).map(([value, text]) => ({ value, label: text }));
+  return optionsFromDataSource(ds);
 });
+
+const rawOptions = computed(() => (localOptions.value.length ? localOptions.value : remoteOptions.value));
+
+const filteredOptions = computed(() => {
+  const parent = props.parentValue;
+  if (parent === undefined || parent === null || parent === '') return rawOptions.value;
+  const key = String(parent);
+  const hasParent = rawOptions.value.some((item) => item.parent !== undefined && item.parent !== null);
+  if (!hasParent) return rawOptions.value;
+  return rawOptions.value.filter((item) => item.parent === null || item.parent === undefined || item.parent === key);
+});
+
+async function loadLov() {
+  if (!isSelect.value || localOptions.value.length) return;
+  const code = props.field.lovCode;
+  if (!code) return;
+  lovLoading.value = true;
+  try {
+    remoteOptions.value = await lovLoader.load(props.field);
+  } finally {
+    lovLoading.value = false;
+  }
+}
 
 function toMultiArray(v: any): string[] {
   if (v == null || v === '') return [];
@@ -234,7 +310,7 @@ function toMultiArray(v: any): string[] {
   } catch {
     /* 非 JSON，按逗号串处理 */
   }
-  return text.split(',').filter(Boolean);
+  return text.split(',').map((item) => item.trim()).filter(Boolean);
 }
 
 const selectValue = computed(() => (isMulti.value ? toMultiArray(props.value) : (props.value ?? null)));
@@ -271,6 +347,83 @@ function onSpanChange(index: number, v: any) {
   emit('update:value', joinTimeSpan(next, spanUnit.value));
 }
 
+// ── JSON ──
+const jsonError = ref('');
+watch(
+  () => props.value,
+  (v) => {
+    if (wt.value !== 'json') return;
+    const text = String(v ?? '').trim();
+    if (!text) {
+      jsonError.value = '';
+      return;
+    }
+    try {
+      JSON.parse(text);
+      jsonError.value = '';
+    } catch (ex) {
+      jsonError.value = ex instanceof Error ? ex.message : 'JSON 格式不正确';
+    }
+  },
+);
+
+function parseJson(): unknown {
+  const text = String(props.value ?? '').trim();
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function formatJson() {
+  const parsed = parseJson();
+  if (parsed !== undefined) emit('update:value', JSON.stringify(parsed, null, 2));
+}
+
+function compressJson() {
+  const parsed = parseJson();
+  if (parsed !== undefined) emit('update:value', JSON.stringify(parsed));
+}
+
+// ── 上传 ──
+const fileInput = ref<HTMLInputElement | null>(null);
+const uploading = ref(false);
+
+function chooseFile() {
+  fileInput.value?.click();
+}
+
+async function onFileChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!props.uploadType) {
+    toast.warning('当前字段不支持上传，请直接填写地址');
+    return;
+  }
+  uploading.value = true;
+  try {
+    const res = await cubeApi.page.uploadFile(props.uploadType, file, {
+      id: props.recordId == null ? undefined : Number(props.recordId),
+      title: props.field.displayName,
+    });
+    const path = (res.data as { filePath?: string } | null)?.filePath;
+    if (path) {
+      emit('update:value', path);
+      toast.success('上传成功');
+    } else {
+      toast.error(res.message || '上传失败');
+    }
+  } catch (ex) {
+    toast.error(ex instanceof Error ? ex.message : '上传失败');
+  } finally {
+    uploading.value = false;
+  }
+}
+
 // ── 地区级联 ──
 const areaOptions = ref<AreaOption[][]>([]);
 const areaPath = ref<number[]>([]);
@@ -296,7 +449,16 @@ async function onAreaChange(level: number, v: any) {
 
 onMounted(() => {
   if (wt.value === 'area') void initArea(props.value);
+  void loadLov();
 });
+
+watch(
+  () => props.field.lovCode,
+  () => {
+    remoteOptions.value = [];
+    void loadLov();
+  },
+);
 
 watch(
   () => props.value,
@@ -318,16 +480,15 @@ watch(
   max-width: 96px;
 }
 
-.field-image {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.field-area {
   width: 100%;
 }
 
-.field-image__preview {
-  max-width: 72px;
-  max-height: 72px;
+.field-upload {
+  width: 100%;
+}
+
+.field-upload__preview {
   border-radius: 4px;
   border: 1px solid rgba(0, 0, 0, 0.24);
 }
@@ -339,5 +500,20 @@ watch(
   margin-top: 12px;
   border-radius: 3px;
   border: 1px solid rgba(0, 0, 0, 0.24);
+}
+
+.field-icon {
+  width: 100%;
+}
+
+.field-icon__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.hidden-input {
+  display: none;
 }
 </style>
