@@ -22,7 +22,7 @@
                   :upload-type="typePath"
                   @update:value="(v: any) => (configData[formKeyOf(field, configData)] = v)"
                 />
-                <div v-if="field.description" class="field-description">{{ field.description }}</div>
+                <div v-if="fieldHint(field)" class="field-description">{{ fieldHint(field) }}</div>
               </v-col>
           </v-row>
           </v-form>
@@ -216,7 +216,7 @@
                     @update:value="(v: any) => (formData[formKeyOf(field, formData)] = v)"
                   />
                   <div v-if="formErrors[field.name]" class="text-caption text-error mt-1">{{ formErrors[field.name] }}</div>
-                  <div v-else-if="field.description" class="field-description">{{ field.description }}</div>
+                  <div v-else-if="fieldHint(field)" class="field-description">{{ fieldHint(field) }}</div>
                 </v-col>
               </v-row>
             </template>
@@ -489,6 +489,14 @@ function isWideField(field: DataField): boolean {
 
 function isRequired(field: DataField): boolean {
   return isFieldRequired(field, formData);
+}
+
+/** 字段提示：后端把字段说明默认填成字段名，与上方标签重复时不再展示 */
+function fieldHint(field: DataField): string {
+  const text = (field.description ?? '').trim();
+  if (!text) return '';
+  const label = (field.displayName || field.name || '').trim();
+  return text === label || text === (field.name ?? '').trim() ? '' : text;
 }
 
 function parentValueOf(field: DataField): unknown {
@@ -1307,6 +1315,14 @@ onBeforeUnmount(() => {
   align-items: center;
   min-height: 32px;
   gap: 4px;
+}
+/* 长文本（如带参数的网址）截断显示，避免整张表格被单列撑破 */
+.cell-wrap > :deep(a),
+.cell-wrap > :deep(span) {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tree-indent {
   flex: 0 0 auto;

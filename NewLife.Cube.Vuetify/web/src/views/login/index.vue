@@ -562,7 +562,7 @@ function goRegister() {
 .oauth-name {
   font-size: 12px;
   margin-top: 4px;
-  max-width: 64px;
+  max-width: 120px;
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
