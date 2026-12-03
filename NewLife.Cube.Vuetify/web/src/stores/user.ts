@@ -1,44 +1,10 @@
-import { defineStore } from 'pinia';
-import type { UserInfo, MenuItem } from '@newlifex/cube';
-import { getMenuPermission } from '@newlifex/cube';
+/**
+ * 用户认证 Store — 基于 @newlifex/cube/pinia 统一适配器。
+ *
+ * 共享适配器提供 userInfo/menus/permissions、登录登出、用户信息与菜单加载，
+ * 以及按路径解析菜单权限，皮肤不再重复实现。
+ */
+import { createPiniaAuthStore } from '@newlifex/cube/pinia';
 import cubeApi from '@/api';
 
-export const useUserStore = defineStore('user', {
-  state: () => ({
-    user: null as UserInfo | null,
-    menus: [] as MenuItem[],
-    permissions: [] as string[],
-  }),
-  getters: {
-    isLoggedIn: (state) => !!state.user,
-    displayName: (state) => state.user?.displayName || state.user?.name || '',
-  },
-  actions: {
-    async login(username: string, password: string) {
-      const res = await cubeApi.user.login({ username, password });
-      if (res.data) {
-        await this.fetchUserInfo();
-        await this.fetchMenus();
-      }
-      return res;
-    },
-    async logout() {
-      await cubeApi.user.logout();
-      this.user = null;
-      this.menus = [];
-      this.permissions = [];
-    },
-    async fetchUserInfo() {
-      const res = await cubeApi.user.info();
-      if (res.data) this.user = res.data;
-    },
-    async fetchMenus() {
-      const res = await cubeApi.menu.getMenuTree();
-      if (res.data) this.menus = res.data;
-    },
-    /** 获取指定路径的菜单权限 */
-    getMenuPermission(path: string): Record<string, string> {
-      return getMenuPermission(this.menus, path);
-    },
-  },
-});
+export const useUserStore = createPiniaAuthStore(cubeApi, 'user');

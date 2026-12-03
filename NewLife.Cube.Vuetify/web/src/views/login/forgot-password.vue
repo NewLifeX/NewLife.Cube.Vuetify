@@ -1,178 +1,318 @@
 <template>
-  <div class="d-flex justify-center align-center" style="min-height: 100vh">
-    <v-card width="440" class="pa-6">
-      <v-card-title class="text-center text-h5 font-weight-bold">重置密码</v-card-title>
+  <div class="forgot-page">
+    <v-card class="forgot-card" elevation="6">
+      <div class="forgot-header">
+        <div class="text-h5 font-weight-bold">重置密码</div>
+        <div v-if="siteConfig?.name" class="text-body-2 text-medium-emphasis mt-1">{{ siteConfig.name }}</div>
+      </div>
+
       <v-card-text>
-        <v-form v-if="step === 'input'" @submit.prevent="onSendCode">
-          <v-text-field
-            v-model="form.username"
-            label="手机号或邮箱"
-            prepend-inner-icon="mdi-account"
-            variant="outlined"
-            density="comfortable"
-            class="mb-2"
-            :error-messages="errors.username"
-          />
-          <v-radio-group v-model="form.channel" inline class="mb-2">
-            <v-radio label="短信" value="Sms" />
-            <v-radio label="邮箱" value="Mail" />
-          </v-radio-group>
-          <v-alert v-if="error" type="error" density="compact" class="mb-3">{{ error }}</v-alert>
-          <v-btn type="submit" color="primary" block size="large" :loading="sending">发送验证码</v-btn>
-        </v-form>
+        <v-alert v-if="channels.length === 0" type="warning" variant="tonal" density="compact">
+          站点未开启短信或邮件通道，暂不支持自助重置密码，请联系管理员
+        </v-alert>
 
-        <v-form v-else @submit.prevent="onConfirmReset">
-          <v-text-field
-            v-model="form.code"
-            label="验证码"
-            prepend-inner-icon="mdi-shield-key"
-            variant="outlined"
-            density="comfortable"
-            class="mb-2"
-            :error-messages="errors.code"
-          >
-            <template #append>
-              <v-btn variant="text" size="small" :disabled="countdown > 0" :loading="sending" @click="onResend">
-                {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
-              </v-btn>
-            </template>
-          </v-text-field>
-          <v-text-field
-            v-model="form.newPassword"
-            label="新密码"
-            type="password"
-            prepend-inner-icon="mdi-lock"
-            variant="outlined"
-            density="comfortable"
-            class="mb-2"
-            :error-messages="errors.newPassword"
-          />
-          <v-text-field
-            v-model="form.confirmPassword"
-            label="确认密码"
-            type="password"
-            prepend-inner-icon="mdi-lock-check"
-            variant="outlined"
-            density="comfortable"
-            class="mb-3"
-            :error-messages="errors.confirmPassword"
-          />
-          <v-alert v-if="error" type="error" density="compact" class="mb-3">{{ error }}</v-alert>
-          <v-btn type="submit" color="primary" block size="large" :loading="submitting">确认重置</v-btn>
-        </v-form>
-      </v-card-text>
+        <template v-else>
+          <v-form v-if="step === 'input'" @submit.prevent="onSendCode">
+            <v-text-field
+              v-model="form.username"
+              label="手机号或邮箱"
+              placeholder="请输入手机号或邮箱"
+              prepend-inner-icon="mdi-account"
+              variant="outlined"
+              density="comfortable"
+              class="mb-2"
+            />
+            <v-radio-group v-if="channels.length > 1" v-model="form.channel" inline class="mb-2" label="验证渠道">
+              <v-radio v-for="channel in channels" :key="channel" :label="channel === 'Sms' ? '短信' : '邮箱'" :value="channel" />
+            </v-radio-group>
+            <div v-if="showCaptcha" class="captcha-row mb-2">
+              <v-text-field
+                v-model="captchaCode"
+                label="图形验证码"
+                placeholder="请输入图形验证码"
+                variant="outlined"
+                density="comfortable"
+                hide-details
+                class="captcha-input"
+              />
+              <div class="captcha-image" title="点击刷新" @click="loadCaptcha">
+                <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain alt="验证码" />
+                <span v-else class="captcha-svg" v-html="captchaSvg" />
+              </div>
+            </div>
+            <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
+            <v-btn type="submit" color="primary" block size="large" :loading="sending">发送验证码</v-btn>
+            <div class="text-center mt-3">
+              <v-btn variant="text" size="small" @click="router.push('/login')">返回登录</v-btn>
+            </div>
+          </v-form>
 
-      <v-card-text class="text-center pt-0">
-        <v-btn variant="text" @click="step === 'input' ? router.push('/login') : (step = 'input')">
-          {{ step === 'input' ? '返回登录' : '上一步' }}
-        </v-btn>
+          <v-form v-else @submit.prevent="onConfirmReset">
+            <v-text-field v-model="form.code" label="验证码" placeholder="请输入验证码" variant="outlined" density="comfortable" class="mb-2">
+              <template #append-inner>
+                <v-btn variant="text" size="small" :disabled="countdown > 0" :loading="sending" @click="onSendCode">
+                  {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
+                </v-btn>
+              </template>
+            </v-text-field>
+            <v-text-field
+              v-model="form.newPassword"
+              label="新密码"
+              type="password"
+              placeholder="请输入新密码"
+              variant="outlined"
+              density="comfortable"
+              class="mb-2"
+            />
+            <v-text-field
+              v-model="form.confirmPassword"
+              label="确认密码"
+              type="password"
+              placeholder="请再次输入新密码"
+              variant="outlined"
+              density="comfortable"
+              class="mb-2"
+            />
+            <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
+            <v-btn type="submit" color="primary" block size="large" :loading="submitting">确认重置</v-btn>
+            <div class="text-center mt-3 d-flex justify-center ga-2">
+              <v-btn variant="text" size="small" @click="onBack">上一步</v-btn>
+              <v-btn variant="text" size="small" @click="router.push('/login')">返回登录</v-btn>
+            </div>
+          </v-form>
+        </template>
       </v-card-text>
     </v-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { encryptPassword } from '@newlifex/cube';
+import type { LoginConfig, SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
-import { validateResetPassword, type ResetPasswordForm } from '@/utils/forgot-password';
+import { validatePassword, validatePasswordConfirm } from '@/utils/password';
+import { toast } from '@/utils/toast';
 
 const router = useRouter();
 
+const config = ref<LoginConfig | null>(null);
+const siteConfig = ref<SiteConfig | null>(null);
 const step = ref<'input' | 'verify'>('input');
 const sending = ref(false);
 const submitting = ref(false);
 const countdown = ref(0);
 const error = ref('');
-const errors = reactive<Record<keyof ResetPasswordForm, string>>({
-  username: '',
-  channel: '',
-  code: '',
-  newPassword: '',
-  confirmPassword: '',
-});
-
-const form = reactive<ResetPasswordForm>({
-  username: '',
-  channel: 'Sms',
-  code: '',
-  newPassword: '',
-  confirmPassword: '',
-});
-
+const captchaId = ref('');
+const captchaCode = ref('');
+const captchaSvg = ref('');
+const captchaImageSrc = ref('');
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const startCountdown = (seconds = 60) => {
+const form = reactive({
+  username: '',
+  channel: 'Sms' as 'Sms' | 'Mail',
+  code: '',
+  newPassword: '',
+  confirmPassword: '',
+});
+
+const channels = computed(() => {
+  const login = config.value?.login;
+  const list: Array<'Sms' | 'Mail'> = [];
+  if (login?.sms) list.push('Sms');
+  if (login?.mail) list.push('Mail');
+  return list;
+});
+
+const showCaptcha = computed(() => config.value?.login?.sendCode === true);
+
+function startCountdown(seconds = 60) {
   if (timer) clearInterval(timer);
   countdown.value = seconds;
   timer = setInterval(() => {
     countdown.value -= 1;
-    if (countdown.value <= 0) {
-      clearInterval(timer!);
+    if (countdown.value <= 0 && timer) {
+      clearInterval(timer);
       timer = null;
     }
   }, 1000);
-};
+}
 
-const clearErrors = () => {
-  for (const key of Object.keys(errors) as (keyof ResetPasswordForm)[]) errors[key] = '';
-};
+async function loadCaptcha() {
+  if (!showCaptcha.value) return;
+  try {
+    const res = await cubeApi.user.getCaptcha();
+    captchaId.value = res.data?.captchaId ?? '';
+    const image = String(res.data?.image ?? '');
+    if (image.startsWith('data:') || image.startsWith('/')) {
+      captchaImageSrc.value = image;
+      captchaSvg.value = '';
+    } else {
+      captchaImageSrc.value = '';
+      captchaSvg.value = image;
+    }
+    captchaCode.value = '';
+  } catch {
+    /* ignore */
+  }
+}
 
-const sendCode = async () => {
+async function onSendCode() {
+  if (!form.username) {
+    toast.warning('请输入手机号或邮箱');
+    return;
+  }
+  if (showCaptcha.value && !captchaCode.value) {
+    toast.warning('请输入图形验证码');
+    return;
+  }
+  if (channels.value.length === 1) form.channel = channels.value[0];
   sending.value = true;
   error.value = '';
   try {
-    await cubeApi.user.sendCode({ channel: form.channel, username: form.username, action: 'reset' });
+    const res = await cubeApi.user.sendCode({
+      channel: form.channel,
+      username: form.username,
+      action: 'reset',
+      captchaId: captchaId.value || undefined,
+      captchaCode: captchaCode.value || undefined,
+    });
+    if (res.code !== 0) {
+      error.value = res.message || '发送失败，请稍后重试';
+      if (showCaptcha.value) await loadCaptcha();
+      return;
+    }
     step.value = 'verify';
     startCountdown();
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : '发送失败，请稍后重试';
+    toast.success('验证码已发送');
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '发送失败，请稍后重试';
   } finally {
     sending.value = false;
   }
-};
+}
 
-const onSendCode = async () => {
-  clearErrors();
-  if (!form.username) {
-    errors.username = '请输入手机号或邮箱';
+async function onConfirmReset() {
+  if (!form.code) {
+    error.value = '请输入验证码';
     return;
   }
-  await sendCode();
-};
-
-const onResend = async () => {
-  if (countdown.value > 0) return;
-  await sendCode();
-};
-
-const onConfirmReset = async () => {
-  clearErrors();
-  const message = validateResetPassword(form);
-  if (message) {
-    const [field, text] = message;
-    errors[field] = text;
+  const passwordError = validatePassword(form.newPassword, config.value?.security);
+  if (passwordError) {
+    error.value = passwordError;
+    return;
+  }
+  const confirmError = validatePasswordConfirm(form.newPassword, form.confirmPassword);
+  if (confirmError) {
+    error.value = confirmError;
     return;
   }
 
   submitting.value = true;
   error.value = '';
   try {
-    await cubeApi.user.resetPassword({
+    let finalPassword = form.newPassword;
+    let finalConfirm = form.confirmPassword;
+    let challengeId: string | undefined;
+    try {
+      const challenge = (await cubeApi.user.getChallenge()).data;
+      if (challenge?.publicKey) {
+        finalPassword = await encryptPassword(form.newPassword, challenge.publicKey);
+        finalConfirm = await encryptPassword(form.confirmPassword, challenge.publicKey);
+        challengeId = challenge.challengeId;
+      }
+    } catch {
+      // 挑战接口不可用时降级明文
+    }
+
+    const res = await cubeApi.user.resetPassword({
       username: form.username,
       code: form.code,
-      newPassword: form.newPassword,
-      confirmPassword: form.confirmPassword,
+      newPassword: finalPassword,
+      confirmPassword: finalConfirm,
+      challengeId,
     });
-    router.push('/login');
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : '重置失败，请重试';
+    if (res.code !== 0) {
+      error.value = res.message || '重置失败，请重试';
+      return;
+    }
+    toast.success('密码重置成功，请使用新密码登录');
+    await router.push('/login');
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '重置失败，请重试';
   } finally {
     submitting.value = false;
   }
-};
+}
+
+function onBack() {
+  step.value = 'input';
+  error.value = '';
+  form.code = '';
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  countdown.value = 0;
+}
+
+onMounted(async () => {
+  try {
+    const [configRes, siteRes] = await Promise.all([cubeApi.user.getLoginConfig(), cubeApi.site.getSite().catch(() => null)]);
+    config.value = configRes.data;
+    siteConfig.value = siteRes?.data ?? null;
+    if (channels.value.length === 1) form.channel = channels.value[0];
+    await loadCaptcha();
+  } catch {
+    /* ignore */
+  }
+});
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
 });
 </script>
+
+<style scoped>
+.forgot-page {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 24px 12px;
+  background: rgb(var(--v-theme-background));
+}
+.forgot-card {
+  width: 460px;
+  max-width: 100%;
+}
+.forgot-header {
+  text-align: center;
+  padding: 24px 24px 0;
+}
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.captcha-input {
+  flex: 1;
+}
+.captcha-image {
+  width: 108px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(0, 0, 0, 0.24);
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.captcha-svg :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+</style>
