@@ -10,8 +10,10 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
+  globalSetup: './tests/global-setup.ts',
   use: {
     baseURL,
+    storageState: '.auth/admin.json',
     locale: 'zh-CN',
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
