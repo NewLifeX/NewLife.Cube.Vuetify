@@ -33,7 +33,7 @@ pnpm dev
 # 单元测试（Vitest）
 pnpm test:unit
 
-# E2E（Playwright，需先启动 CubeDemo 的 7122 端口）
+# E2E（Playwright，需先启动 UserCenter 的 7122 端口）
 cd ../../E2ETest && pnpm install && npx playwright install chromium && pnpm test
 ```
 
