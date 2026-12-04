@@ -593,7 +593,7 @@ async function sendLoginCode(channel: 'Sms' | 'Mail') {
 
 function oauthLogin(name: string) {
   const redirect = resolveLoginRedirect(route.query.redirect);
-  window.location.href = `/Sso/Login/${name}?r=${encodeURIComponent(window.location.origin + redirect)}`;
+  window.location.href = `/Sso/Login/${name}?source=front-end&redirect_uri=${encodeURIComponent(window.location.origin + redirect)}`;
 }
 
 /** 进入注册页时保留租户等查询参数 */
