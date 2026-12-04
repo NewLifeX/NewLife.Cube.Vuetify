@@ -309,6 +309,7 @@ export const EN_US: Record<string, string> = {
   '正在采集监控数据': 'Collecting monitoring data',
   '使用用户名、手机号或邮箱登录管理平台': 'Sign in with a username, mobile number or email',
   '第三代魔方皮肤': 'Third-generation Cube skin',
+  'NewLife Cube · Vuetify 皮肤': 'NewLife Cube · Vuetify skin',
   'AI 助手与系统诊断，管理员可在工作台直接触发': 'AI assistant and system diagnostics, launched from the workbench',
   '界面文案走词表，实体名与字段名由后端按语言下发': 'UI text uses the glossary; entity and field names come from the server per language',
   '一个账号可进入管理后台与多个租户，切换后刷新菜单': 'One account can enter the admin console and multiple tenants, refreshing the menu on switch',

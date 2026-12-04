@@ -182,3 +182,15 @@ body {
     border-radius: 0;
   }
 }
+
+/* 触屏优化（B-10）：粗指针设备放大常用点击区域，表格内保持紧凑 */
+@media (pointer: coarse) {
+  .app-header .v-btn,
+  .toolbar .v-btn,
+  .v-navigation-drawer .v-list-item {
+    min-height: 44px;
+  }
+  .v-navigation-drawer .v-list-item {
+    min-width: 44px;
+  }
+}

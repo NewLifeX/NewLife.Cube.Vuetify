@@ -61,6 +61,19 @@ const routes: RouteRecordRaw[] = [
         redirect: '/home',
       },
       {
+        // 后端菜单沿用 MVC 专用页路径，映射到 SPA 的专用页实现（H-05 / H-06）
+        path: 'Admin/File',
+        redirect: '/admin/files',
+      },
+      {
+        path: 'Admin/NotificationSend',
+        redirect: '/admin/notify-send',
+      },
+      {
+        path: 'Cube/Widget',
+        redirect: '/admin/widgets',
+      },
+      {
         path: 'notify',
         name: 'Notify',
         component: () => import('@/views/notify/index.vue'),

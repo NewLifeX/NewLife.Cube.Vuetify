@@ -6,7 +6,7 @@
         <div v-else class="brand-logo-fallback" />
         <div>
           <div class="brand-name">{{ siteConfig?.name || t('魔方管理平台') }}</div>
-          <div class="brand-sub">NewLife Cube · Vuetify 皮肤</div>
+          <div class="brand-sub">{{ t('NewLife Cube · Vuetify 皮肤') }}</div>
         </div>
       </div>
       <h1 class="brand-title">{{ t('一套账号，管理所有业务') }}</h1>
