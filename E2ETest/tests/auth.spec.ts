@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { collectPageErrors, expectToast, login } from './helpers';
+import { collectPageErrors, expectToast, login, openMenuGroup } from './helpers';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -7,7 +7,7 @@ test.describe('认证与会话', () => {
   test('登录页加载正常且无脚本错误', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.goto('/login');
-    await expect(page.getByText('魔方Vuetify皮肤示例')).toBeVisible();
+    await expect(page.getByText('新生命用户中心（Vuetify 皮肤）')).toBeVisible();
     await expect(page.getByPlaceholder('请输入用户名')).toBeVisible();
     await expect(page.getByPlaceholder('请输入密码')).toBeVisible();
     await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
@@ -32,26 +32,27 @@ test.describe('认证与会话', () => {
   test('密码登录成功进入工作台并加载菜单', async ({ page }) => {
     await login(page);
     await page.waitForURL('**/home');
-    await expect(page.getByText('早上好', { exact: false })).toBeVisible();
-    const drawer = page.locator('.v-navigation-drawer');
-    await expect(drawer.getByText('教务系统', { exact: true })).toBeVisible();
+    await expect(page.getByText(/(早上好|中午好|下午好|晚上好)/)).toBeVisible();
+    const drawer = page.locator('.v-navigation-drawer.app-sider');
     await expect(drawer.getByText('系统管理', { exact: true })).toBeVisible();
+    await openMenuGroup(page, '系统管理');
+    await expect(drawer.getByText('用户', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '管理员' })).toBeVisible();
   });
 
   test('未登录访问受保护页面跳转登录页', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
     await expect(page.getByPlaceholder('请输入用户名')).toBeVisible();
   });
 
   test('登录后回跳到原访问页面', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
     await page.getByPlaceholder('请输入用户名').fill('admin');
     await page.getByPlaceholder('请输入密码').fill('admin');
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.waitForURL('**/School/Student');
+    await page.waitForURL('**/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
   });
 
@@ -81,7 +82,7 @@ test.describe('认证与会话', () => {
     await page.getByRole('button', { name: '管理员' }).click();
     await page.getByText('退出登录', { exact: true }).click();
     await page.waitForURL(/\/login/);
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await page.waitForURL(/\/login/);
   });
 });

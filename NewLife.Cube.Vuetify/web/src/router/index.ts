@@ -2,9 +2,10 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import DefaultLayout from '@/layouts/default.vue';
 import cubeApi from '@/api';
 import { buildLoginLocation, isAuthPath } from '@/utils/redirect';
+import { applyDocumentLocale, t } from '@/i18n';
 
 /** 无需登录即可访问的页面 */
-const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/activate', '/403'];
+const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/activate', '/403', '/500'];
 
 const routes: RouteRecordRaw[] = [
   {
@@ -38,6 +39,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '没有访问权限' },
   },
   {
+    path: '/500',
+    name: 'ServerError',
+    component: () => import('@/views/error/500.vue'),
+    meta: { title: '服务异常' },
+  },
+  {
     path: '/',
     component: DefaultLayout,
     redirect: '/home',
@@ -54,6 +61,12 @@ const routes: RouteRecordRaw[] = [
         redirect: '/home',
       },
       {
+        path: 'notify',
+        name: 'Notify',
+        component: () => import('@/views/notify/index.vue'),
+        meta: { title: '通知中心' },
+      },
+      {
         path: 'account/profile',
         name: 'Profile',
         component: () => import('@/views/account/profile.vue'),
@@ -64,6 +77,61 @@ const routes: RouteRecordRaw[] = [
         name: 'Security',
         component: () => import('@/views/account/security.vue'),
         meta: { title: '安全设置' },
+      },
+      // 系统特殊页（H-02 ~ H-06）：必须早于 :type+ 通配
+      {
+        path: 'admin/role-permission',
+        name: 'RolePermission',
+        component: () => import('@/views/admin/role-permission.vue'),
+        meta: { title: '角色权限' },
+      },
+      {
+        path: 'admin/user-roles',
+        name: 'UserRoles',
+        component: () => import('@/views/admin/user-roles.vue'),
+        meta: { title: '用户角色' },
+      },
+      {
+        path: 'admin/settings',
+        name: 'Settings',
+        component: () => import('@/views/admin/settings.vue'),
+        meta: { title: '设置中心' },
+      },
+      {
+        path: 'admin/files',
+        name: 'FileManager',
+        component: () => import('@/views/admin/files.vue'),
+        meta: { title: '文件管理' },
+      },
+      {
+        path: 'admin/db',
+        name: 'Databases',
+        component: () => import('@/views/admin/database.vue'),
+        meta: { title: '数据库' },
+      },
+      {
+        path: 'admin/lov',
+        name: 'ValueSets',
+        component: () => import('@/views/admin/lov.vue'),
+        meta: { title: '值集' },
+      },
+      {
+        path: 'admin/widgets',
+        name: 'Widgets',
+        component: () => import('@/views/admin/widgets.vue'),
+        meta: { title: '工作台部件' },
+      },
+      {
+        path: 'admin/notify-send',
+        name: 'NotifySend',
+        component: () => import('@/views/admin/notify-send.vue'),
+        meta: { title: '通知发送' },
+      },
+      {
+        path: 'admin/special',
+        name: 'SpecialPages',
+        component: () => import('@/views/admin/special.vue'),
+        meta: { title: '系统工具' },
       },
       {
         path: ':type+',
@@ -93,14 +161,15 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => {
+  applyDocumentLocale();
   if (isAuthPath(to.path) || PUBLIC_PATHS.includes(to.path)) return true;
   if (!cubeApi.tokenManager.getToken()) return buildLoginLocation(to.fullPath);
   return true;
 });
 
 router.afterEach((to) => {
-  const title = (to.meta.title as string) || '';
-  document.title = title ? `${title} - 魔方` : '魔方';
+  const title = to.meta.title ? t(to.meta.title as string) : '';
+  document.title = title ? `${title} - ${t('魔方')}` : t('魔方');
 });
 
 export default router;

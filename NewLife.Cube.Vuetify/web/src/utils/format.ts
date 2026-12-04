@@ -4,6 +4,7 @@
  * 后端下发的字段名是 PascalCase，行数据键是 camelCase；取值统一走共享包的 getFieldValue。
  * 本模块只负责「值 → 文本」，控件渲染由 FieldInput / DynamicPage 负责。
  */
+import { t } from '@/i18n';
 import type { DataField } from '@newlifex/cube';
 import { getFieldValue, resolveWidget, splitTimeSpan, timeSpanUnitOfDescription } from '@newlifex/cube';
 
@@ -70,13 +71,54 @@ export function formatTimeSpan(field: DataField, value: unknown): string {
   return `${pad(parts.hours)}:${pad(parts.minutes)}:${seconds}`;
 }
 
-/** 数字展示：Decimal 按 scale 补齐小数位，其余转字符串 */
+/** 千分位 + 固定小数位 */
+function withThousands(value: number, digits = 0): string {
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** 百分比：按描述里的缩放词换算，小数位取 scale-2（对齐后端 ViewHelper.AppendPercentCell） */
+function formatPercentValue(field: DataField, value: number): string {
+  const description = field.description ?? '';
+  let divisor = 1;
+  if (description.includes('万分之一') || description.includes('1/10000')) divisor = 10000;
+  else if (description.includes('千分之一') || description.includes('1/1000')) divisor = 1000;
+  else if (description.includes('百分之一') || description.includes('1/100')) divisor = 100;
+  else if (description.includes('十分之一') || description.includes('1/10')) divisor = 10;
+  const scale = field.scale ?? 0;
+  return `${withThousands((value / divisor) * 100, scale >= 2 ? scale - 2 : 0)}%`;
+}
+
+/** 容量：1024 进制，不足 1K 输出千分位整数（对齐后端 ToGMK） */
+function formatGmkValue(value: number): string {
+  if (value < 0) return `-${formatGmkValue(-value)}`;
+  if (value < 1024) return withThousands(Math.trunc(value));
+  const units = ['K', 'M', 'G', 'T', 'P', 'E', 'Z', 'Y'];
+  let size = value / 1024;
+  for (const unit of units) {
+    if (size < 1024 || unit === 'Y') return `${withThousands(size, 2)}${unit}`;
+    size /= 1024;
+  }
+  return String(value);
+}
+
+/** 数字展示：主键原样，ItemType 优先格式化，整数带千分位，Decimal 按 scale 补齐小数位 */
 export function formatNumber(field: DataField, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
   const n = Number(value);
   if (!Number.isFinite(n)) return String(value);
+  if (field.primaryKey) return String(n);
+
+  const itemType = (field.itemType ?? '').trim().toLowerCase();
+  if (itemType === 'gmk') return formatGmkValue(n);
+  if (itemType === 'money') return withThousands(n, 2);
+  if (itemType === 'percent' || itemType === 'percentage') return formatPercentValue(field, n);
+
   const type = (field.typeName ?? '').toLowerCase();
-  if (type === 'decimal' && field.scale && field.scale > 0) return n.toFixed(field.scale);
+  if (type === 'decimal') {
+    if (field.scale && field.scale > 0) return n.toFixed(field.scale);
+    return String(n);
+  }
+  if (Number.isInteger(n)) return withThousands(n);
   return String(n);
 }
 
@@ -134,7 +176,7 @@ export function formatFieldValue(field: DataField, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
 
   const widget = resolveWidget(field).widget;
-  if (widget === 'switch') return value === true || value === 'true' || value === 1 || value === '1' ? '是' : '否';
+  if (widget === 'switch') return value === true || value === 'true' || value === 1 || value === '1' ? t('是') : t('否');
   if (widget === 'datetime') return formatDateTime(value, true);
   if (widget === 'date') return formatDateTime(value, false);
   if (widget === 'timeSpan') return formatTimeSpan(field, value);

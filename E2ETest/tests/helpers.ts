@@ -115,3 +115,60 @@ export async function createStudent(ctx: APIRequestContext, name: string, classI
     Enable: true,
   });
 }
+
+/** 本轮验收统一数据前缀：e2e6-${时间戳}-随机串 */
+export function unique6(label = '') {
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `e2e6-${label}${label ? '-' : ''}${Date.now()}-${suffix}`;
+}
+
+/** 查询实体列表并返回 data 数组 */
+export async function apiRows(
+  ctx: APIRequestContext,
+  path: string,
+  params: Record<string, unknown> = {},
+): Promise<Array<Record<string, unknown>>> {
+  const res = await ctx.get(path, { params: { pageIndex: 1, pageSize: 100, ...params } });
+  expect(res.ok(), `GET ${path} HTTP ${res.status()}`).toBeTruthy();
+  const json = await res.json();
+  expect(json.code, `GET ${path}: ${JSON.stringify(json)}`).toBe(0);
+  return Array.isArray(json.data) ? json.data : [];
+}
+
+/** 按关键字查询后清理所有匹配行（仅用于本轮自建数据） */
+export async function deleteByKeyword(ctx: APIRequestContext, path: string, keyword: string) {
+  const rows = await apiRows(ctx, path, { q: keyword });
+  for (const row of rows) {
+    const id = row.id ?? row.Id;
+    if (id !== undefined && id !== null && id !== '') await apiDelete(ctx, `${path}/${id}`);
+  }
+}
+
+/** 创建用户（关键字/角色/登录次数可指定），返回实体 */
+export async function createUserApi(
+  ctx: APIRequestContext,
+  name: string,
+  extra: Record<string, unknown> = {},
+) {
+  return apiCreate(ctx, '/api/Admin/User', {
+    Name: name,
+    DisplayName: name,
+    Password: 'e2e12345',
+    Sex: 1,
+    Enable: true,
+    ...extra,
+  });
+}
+
+/** 创建字典参数，返回实体 */
+export async function createParameterApi(ctx: APIRequestContext, name: string, extra: Record<string, unknown> = {}) {
+  return apiCreate(ctx, '/api/Admin/Parameter', {
+    Name: name,
+    Kind: 0,
+    Enable: true,
+    Ex1: 0,
+    Ex2: 0,
+    Ex3: 0,
+    ...extra,
+  });
+}

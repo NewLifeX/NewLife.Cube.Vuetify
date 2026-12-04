@@ -4,8 +4,8 @@ import { collectPageErrors } from './helpers';
 test.describe('配置页与错误页', () => {
   test('配置页按元数据渲染字段与保存入口', async ({ page }) => {
     const errors = collectPageErrors(page);
-    await page.goto('/School/TestConfig');
-    await expect(page.getByText('测试配置', { exact: true }).first()).toBeVisible();
+    await page.goto('/Admin/Cube');
+    await expect(page.getByText('魔方设置', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: '保存', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '重置', exact: true })).toBeVisible();
     expect(errors).toEqual([]);

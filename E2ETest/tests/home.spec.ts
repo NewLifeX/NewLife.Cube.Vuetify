@@ -17,7 +17,7 @@ test.describe('首页工作台', () => {
   test('工作台加载 KPI、卡片且无脚本错误', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.goto('/home');
-    await expect(page.getByText('早上好', { exact: false })).toBeVisible();
+    await expect(page.getByText(/(早上好|中午好|下午好|晚上好)/)).toBeVisible();
     await expect(page.getByText('用户总数', { exact: true })).toBeVisible();
     await expect(page.getByText('今日登录', { exact: true })).toBeVisible();
     await expect(page.getByText('性能监控', { exact: true })).toBeVisible();

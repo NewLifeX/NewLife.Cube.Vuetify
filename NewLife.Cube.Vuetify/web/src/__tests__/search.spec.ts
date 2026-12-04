@@ -44,6 +44,12 @@ describe('buildSearchParams', () => {
   it('只填区间一端时仅提交该端', () => {
     expect(buildSearchParams(fields, { dtStart: '2026-01-01' })).toEqual({ dtStart: '2026-01-01' });
   });
+
+  it('多选值以逗号串提交（后端约定 roleId=1,2）', () => {
+    const multi = [field({ name: 'RoleId', typeName: 'Int32', multiple: true })];
+    expect(buildSearchParams(multi, { RoleId: [1, 2] })).toEqual({ RoleId: '1,2' });
+    expect(buildSearchParams(multi, { RoleId: [] })).toEqual({});
+  });
 });
 
 describe('空值与占位符', () => {

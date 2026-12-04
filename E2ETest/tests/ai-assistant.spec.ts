@@ -62,7 +62,7 @@ test.describe('AI 助手', () => {
   });
 
   test('快捷指令按页面类型显示：列表页提供分析与诊断', async ({ page }) => {
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await openAiPanel(page);
 
     const quick = page.locator('.ai-quick .v-btn');
@@ -138,7 +138,7 @@ test.describe('AI 助手', () => {
       await route.fulfill({ status: 200, contentType: 'text/event-stream', body });
     });
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await openAiPanel(page);
     await sendMessage(page, '分析当前列表数据');
 
@@ -166,7 +166,7 @@ test.describe('AI 助手', () => {
       await route.fulfill({ status: 200, contentType: 'text/event-stream', body });
     });
 
-    await page.goto('/School/Student');
+    await page.goto('/Admin/User');
     await openAiPanel(page);
     await sendMessage(page, '帮我填写当前表单');
 

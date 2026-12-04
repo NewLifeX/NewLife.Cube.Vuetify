@@ -1,20 +1,45 @@
 <template>
-  <div class="login-page" :style="backgroundStyle">
-    <v-card class="login-card" elevation="8">
+  <div class="login-page" :class="{ 'has-bg': hasBackground }" :style="backgroundStyle">
+    <aside class="login-brand">
+      <div class="brand-head">
+        <v-img v-if="logoSrc" :src="logoSrc" width="44" height="44" contain class="brand-logo" alt="" />
+        <div v-else class="brand-logo-fallback" />
+        <div>
+          <div class="brand-name">{{ siteConfig?.name || t('魔方管理平台') }}</div>
+          <div class="brand-sub">NewLife Cube · Vuetify 皮肤</div>
+        </div>
+      </div>
+      <h1 class="brand-title">{{ t('一套账号，管理所有业务') }}</h1>
+      <p class="brand-slogan">
+        {{ siteConfig?.loginTip || t('统一角色、菜单与权限位校验；多租户隔离、界面词表与完整审计日志，登录后直达工作台，常用功能一屏可达。') }}
+      </p>
+      <ul class="brand-features">
+        <li><v-icon icon="mdi-shield-check-outline" size="18" /><span>{{ t('角色 + 菜单 + 权限位三层校验，按钮按权限隐藏') }}</span></li>
+        <li><v-icon icon="mdi-account-multiple-outline" size="18" /><span>{{ t('一个账号可进入管理后台与多个租户，切换后刷新菜单') }}</span></li>
+        <li><v-icon icon="mdi-translate" size="18" /><span>{{ t('界面文案走词表，实体名与字段名由后端按语言下发') }}</span></li>
+        <li><v-icon icon="mdi-robot-outline" size="18" /><span>{{ t('AI 助手与系统诊断，管理员可在工作台直接触发') }}</span></li>
+      </ul>
+      <div class="brand-foot">NewLife Cube · {{ t('第三代魔方皮肤') }}</div>
+    </aside>
+
+    <v-card class="login-card" elevation="5">
       <div class="login-header">
-        <v-img v-if="logoSrc" :src="logoSrc" width="52" height="52" contain class="mb-2" alt="" />
-        <div class="text-h5 font-weight-bold">{{ siteConfig?.name || '魔方管理平台' }}</div>
-        <div v-if="siteConfig?.loginTip" class="text-body-2 text-medium-emphasis mt-1">{{ siteConfig.loginTip }}</div>
+        <div class="text-headline-small font-weight-bold">{{ t('登录') }}</div>
+        <div class="text-body-medium text-medium-emphasis mt-1">{{ t('使用用户名、手机号或邮箱登录管理平台') }}</div>
+        <div class="login-lang"><LanguageSwitch /></div>
       </div>
 
       <v-card-text>
         <v-alert v-if="pendingMessage" type="warning" variant="tonal" density="compact" class="mb-3">
           <div>{{ pendingMessage }}</div>
           <v-btn v-if="pendingAccount" size="small" variant="text" color="warning" class="mt-1 px-0" @click="resendActivation">
-            重新发送激活信息
+             {{ t('重新发送激活信息') }}
           </v-btn>
         </v-alert>
         <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-3">{{ errorMessage }}</v-alert>
+        <v-alert v-if="lockSeconds > 0" type="warning" variant="tonal" density="compact" class="mb-3">
+          {{ t('操作过于频繁，请 {seconds} 秒后重试', { seconds: lockSeconds }) }}
+        </v-alert>
 
         <v-tabs v-if="tabItems.length > 1" v-model="activeTab" density="compact" class="mb-4">
           <v-tab v-for="item in tabItems" :key="item.value" :value="item.value">{{ item.title }}</v-tab>
@@ -24,8 +49,8 @@
         <v-form v-if="activeTab === 'password'" @submit.prevent="handlePasswordLogin">
           <v-text-field
             v-model="form.username"
-            label="用户名"
-            placeholder="请输入用户名"
+            :label="t('用户名')"
+            :placeholder="t('请输入用户名')"
             prepend-inner-icon="mdi-account"
             variant="outlined"
             density="comfortable"
@@ -34,8 +59,8 @@
           />
           <v-text-field
             v-model="form.password"
-            label="密码"
-            placeholder="请输入密码"
+            :label="t('密码')"
+            :placeholder="t('请输入密码')"
             type="password"
             prepend-inner-icon="mdi-lock"
             variant="outlined"
@@ -46,95 +71,125 @@
           <div v-if="showCaptcha" class="captcha-row mb-2">
             <v-text-field
               v-model="captchaCode"
-              label="验证码"
-              placeholder="请输入验证码"
+              :label="t('验证码')"
+              :placeholder="t('请输入验证码')"
               variant="outlined"
               density="comfortable"
               hide-details
               class="captcha-input"
             />
-            <div class="captcha-image" title="点击刷新" @click="loadCaptcha">
-              <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain alt="验证码" />
+            <div class="captcha-image" :title="t('点击刷新')" @click="loadCaptcha">
+              <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain :alt="t('验证码')" />
               <span v-else class="captcha-svg" v-html="captchaSvg" />
             </div>
           </div>
           <v-text-field
             v-if="enableTenant"
             v-model="tenantCode"
-            label="租户编码"
-            placeholder="请输入租户编码"
+            :label="t('租户编码')"
+            :placeholder="t('请输入租户编码')"
             prepend-inner-icon="mdi-domain"
             variant="outlined"
             density="comfortable"
             class="mb-2"
           />
-          <v-checkbox v-model="remember" label="记住登录状态" density="compact" hide-details class="mb-2" />
-          <v-btn type="submit" color="primary" block size="large" :loading="loading">登录</v-btn>
+          <v-checkbox v-model="remember" :label="t('记住登录状态')" density="compact" hide-details class="mb-2" />
+          <v-btn type="submit" color="primary" block size="large" :loading="loading" :disabled="lockSeconds > 0">{{ t('登录') }}</v-btn>
         </v-form>
 
         <!-- 手机验证码登录 -->
         <v-form v-else-if="activeTab === 'sms'" @submit.prevent="handleCodeLogin('mobile')">
           <v-text-field
             v-model="codeForm.username"
-            label="手机号"
-            placeholder="请输入手机号"
+            :label="t('手机号')"
+            :placeholder="t('请输入手机号')"
             prepend-inner-icon="mdi-cellphone"
             variant="outlined"
             density="comfortable"
             class="mb-2"
           />
-          <v-text-field v-model="codeForm.code" label="验证码" placeholder="请输入验证码" variant="outlined" density="comfortable" class="mb-2">
+          <v-text-field v-model="codeForm.code" :label="t('验证码')" :placeholder="t('请输入验证码')" variant="outlined" density="comfortable" class="mb-2">
             <template #append-inner>
               <v-btn variant="text" size="small" :disabled="smsCountdown > 0" @click="sendLoginCode('Sms')">
-                {{ smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码' }}
+                {{ smsCountdown > 0 ? `${smsCountdown}s` : t('获取验证码') }}
               </v-btn>
             </template>
           </v-text-field>
           <v-text-field
             v-if="enableTenant"
             v-model="tenantCode"
-            label="租户编码"
-            placeholder="请输入租户编码"
+            :label="t('租户编码')"
+            :placeholder="t('请输入租户编码')"
             variant="outlined"
             density="comfortable"
             class="mb-2"
           />
-          <v-btn type="submit" color="primary" block size="large" :loading="codeLoading">登录</v-btn>
+          <div v-if="showSendCaptcha" class="captcha-row mb-2">
+            <v-text-field
+              v-model="captchaCode"
+              :label="t('图形验证码')"
+              :placeholder="t('请输入验证码')"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+              class="captcha-input"
+            />
+            <div class="captcha-image" :title="t('点击刷新')" @click="loadCaptcha">
+              <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain :alt="t('验证码')" />
+              <span v-else class="captcha-svg" v-html="captchaSvg" />
+            </div>
+          </div>
+          <v-btn type="submit" color="primary" block size="large" :loading="codeLoading" :disabled="lockSeconds > 0">{{ t('登录') }}</v-btn>
         </v-form>
 
         <!-- 邮箱验证码登录 -->
         <v-form v-else @submit.prevent="handleCodeLogin('mail')">
           <v-text-field
             v-model="emailForm.username"
-            label="邮箱"
-            placeholder="请输入邮箱地址"
+            :label="t('邮箱')"
+            :placeholder="t('请输入邮箱地址')"
             prepend-inner-icon="mdi-email-outline"
             variant="outlined"
             density="comfortable"
             class="mb-2"
           />
-          <v-text-field v-model="emailForm.code" label="验证码" placeholder="请输入验证码" variant="outlined" density="comfortable" class="mb-2">
+          <v-text-field v-model="emailForm.code" :label="t('验证码')" :placeholder="t('请输入验证码')" variant="outlined" density="comfortable" class="mb-2">
             <template #append-inner>
               <v-btn variant="text" size="small" :disabled="mailCountdown > 0" @click="sendLoginCode('Mail')">
-                {{ mailCountdown > 0 ? `${mailCountdown}s` : '获取验证码' }}
+                {{ mailCountdown > 0 ? `${mailCountdown}s` : t('获取验证码') }}
               </v-btn>
             </template>
           </v-text-field>
           <v-text-field
             v-if="enableTenant"
             v-model="tenantCode"
-            label="租户编码"
-            placeholder="请输入租户编码"
+            :label="t('租户编码')"
+            :placeholder="t('请输入租户编码')"
             variant="outlined"
             density="comfortable"
             class="mb-2"
           />
-          <v-btn type="submit" color="primary" block size="large" :loading="mailLoading">登录</v-btn>
+          <div v-if="showSendCaptcha" class="captcha-row mb-2">
+            <v-text-field
+              v-model="captchaCode"
+              :label="t('图形验证码')"
+              :placeholder="t('请输入验证码')"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+              class="captcha-input"
+            />
+            <div class="captcha-image" :title="t('点击刷新')" @click="loadCaptcha">
+              <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain :alt="t('验证码')" />
+              <span v-else class="captcha-svg" v-html="captchaSvg" />
+            </div>
+          </div>
+          <v-btn type="submit" color="primary" block size="large" :loading="mailLoading" :disabled="lockSeconds > 0">{{ t('登录') }}</v-btn>
         </v-form>
 
-        <!-- OAuth 第三方登录 -->
+        <!-- OAuth / SSO 第三方登录（A-06/A-07） -->
         <template v-if="oauthProviders.length">
-          <v-divider class="my-4"><span class="text-body-2 text-medium-emphasis">第三方登录</span></v-divider>
+          <v-divider class="my-4"><span class="text-body-medium text-medium-emphasis">{{ t('第三方登录') }}</span></v-divider>
           <div class="oauth-list">
             <button
               v-for="provider in oauthProviders"
@@ -150,14 +205,24 @@
             </button>
           </div>
         </template>
+        <v-btn
+          v-if="ssoProvider"
+          variant="outlined"
+          block
+          class="mt-3"
+          prepend-icon="mdi-shield-lock-outline"
+          @click="oauthLogin(ssoProvider)"
+        >
+          {{ t('单点登录') }}
+        </v-btn>
 
         <div class="login-links">
-          <v-btn v-if="registerEnabled" variant="text" size="small" color="primary" @click="goRegister">立即注册</v-btn>
-          <v-btn v-if="forgotEnabled" variant="text" size="small" color="primary" @click="router.push('/forgot-password')">忘记密码？</v-btn>
+          <v-btn v-if="registerEnabled" variant="text" size="small" color="primary" @click="goRegister">{{ t('立即注册') }}</v-btn>
+          <v-btn v-if="forgotEnabled" variant="text" size="small" color="primary" @click="router.push('/forgot-password')">{{ t('忘记密码？') }}</v-btn>
         </div>
 
         <div v-if="siteConfig?.copyright || siteConfig?.registration" class="login-footer">
-          <div v-if="siteConfig?.copyright" v-html="siteConfig.copyright" />
+          <div v-if="siteConfig?.copyright" v-html="copyrightHtml" />
           <div v-if="siteConfig?.registration">
             <a href="https://www.beianx.cn/" target="_blank" rel="noopener noreferrer">{{ siteConfig.registration }}</a>
           </div>
@@ -168,13 +233,13 @@
     <!-- MFA 二步验证 -->
     <v-dialog v-model="mfaVisible" max-width="420" persistent>
       <v-card>
-        <v-card-title>二步验证</v-card-title>
+        <v-card-title>{{ t('二步验证') }}</v-card-title>
         <v-card-text>
           <v-alert v-if="mfaError" type="error" variant="tonal" density="compact" class="mb-3">{{ mfaError }}</v-alert>
           <v-text-field
             v-model="mfaCode"
-            label="验证码"
-            placeholder="请输入 Authenticator 验证码或备用码"
+            :label="t('验证码')"
+            :placeholder="t('请输入 Authenticator 验证码或备用码')"
             variant="outlined"
             density="comfortable"
             autofocus
@@ -183,8 +248,8 @@
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="mfaVisible = false">取消</v-btn>
-          <v-btn color="primary" :loading="mfaLoading" @click="submitMfa">验证</v-btn>
+          <v-btn variant="text" @click="mfaVisible = false">{{ t('取消') }}</v-btn>
+          <v-btn color="primary" :loading="mfaLoading" @click="submitMfa">{{ t('验证') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -192,14 +257,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { LoginConfig, LoginResult, OAuthProvider, SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { useAppStore } from '@/stores/app';
+import LanguageSwitch from '@/components/LanguageSwitch.vue';
 import { saveTenant } from '@/utils/tenant';
 import { resolveLoginRedirect } from '@/utils/redirect';
+import { sanitizeHtml } from '@/utils/sanitize';
+import { describeError } from '@/utils/errors';
 import { toast } from '@/utils/toast';
+import { t } from '@/i18n';
 
 const route = useRoute();
 const router = useRouter();
@@ -238,24 +307,63 @@ const mfaCode = ref('');
 const mfaError = ref('');
 const mfaLoading = ref(false);
 
+// 限流（429）：按 Retry-After 或默认 60s 锁定提交按钮
+const lockSeconds = ref(0);
+let lockTimer: ReturnType<typeof setInterval> | null = null;
+
+function startLock(seconds: number) {
+  lockSeconds.value = Math.max(1, Math.round(seconds));
+  if (lockTimer) clearInterval(lockTimer);
+  lockTimer = setInterval(() => {
+    lockSeconds.value -= 1;
+    if (lockSeconds.value <= 0) {
+      lockSeconds.value = 0;
+      if (lockTimer) clearInterval(lockTimer);
+      lockTimer = null;
+    }
+  }, 1000);
+}
+
+/** 统一失败处理：429 锁定并倒计时，其它错误就地提示 */
+function applyFailure(ex: unknown, fallback = t('登录失败')) {
+  const info = describeError(ex, fallback);
+  if (info.status === 429 || info.code === 429) {
+    startLock(info.retryAfter ?? 60);
+    errorMessage.value = t('操作过于频繁，请 {seconds} 秒后重试', { seconds: lockSeconds.value });
+    return;
+  }
+  errorMessage.value = info.detail || info.title;
+  toast.error(errorMessage.value);
+}
+
 const logoSrc = computed(() => siteConfig.value?.logo || '');
+/** 版权 HTML 经白名单清理后渲染（J-04） */
+const copyrightHtml = computed(() => sanitizeHtml(siteConfig.value?.copyright ?? ''));
 const backgroundStyle = computed(() =>
   siteConfig.value?.loginBackground
     ? { backgroundImage: `url(${siteConfig.value.loginBackground})`, backgroundSize: 'cover' }
     : {},
 );
+const hasBackground = computed(() => !!siteConfig.value?.loginBackground);
 const passwordEnabled = computed(() => loginConfig.value?.login?.password !== false);
 const smsEnabled = computed(() => loginConfig.value?.login?.sms === true);
 const mailEnabled = computed(() => loginConfig.value?.login?.mail === true);
 const registerEnabled = computed(() => loginConfig.value?.register?.enabled === true);
 const forgotEnabled = computed(() => smsEnabled.value || mailEnabled.value);
 const enableTenant = computed(() => loginConfig.value?.enableTenant === true);
+/** 发送验证码需要图形验证码（防短信轰炸） */
+const showSendCaptcha = computed(() => loginConfig.value?.login?.sendCode === true);
+/** OIDC/SSO 平台：单独展示单点登录入口 */
+const ssoProvider = computed(() => {
+  const hit = oauthProviders.value.find((item) => /oidc|sso|openid|azure|adfs/i.test(item.name ?? ''));
+  return hit?.name ?? '';
+});
 
 const tabItems = computed(() => {
   const list: Array<{ value: 'password' | 'sms' | 'email'; title: string }> = [];
-  if (passwordEnabled.value) list.push({ value: 'password', title: '密码登录' });
-  if (smsEnabled.value) list.push({ value: 'sms', title: '手机验证码' });
-  if (mailEnabled.value) list.push({ value: 'email', title: '邮箱验证码' });
+  if (passwordEnabled.value) list.push({ value: 'password', title: t('密码登录') });
+  if (smsEnabled.value) list.push({ value: 'sms', title: t('手机验证码') });
+  if (mailEnabled.value) list.push({ value: 'email', title: t('邮箱验证码') });
   return list;
 });
 
@@ -326,7 +434,7 @@ function handleLoginResult(res: { code: number; message?: string; data?: LoginRe
     } else {
       void loadCaptcha();
     }
-    errorMessage.value = message || '请输入图形验证码';
+    errorMessage.value = message || t('请输入图形验证码');
     return false;
   }
 
@@ -340,7 +448,7 @@ function handleLoginResult(res: { code: number; message?: string; data?: LoginRe
   }
 
   if (data.pendingActivation) {
-    pendingMessage.value = '账号尚未激活，请先完成激活后再登录';
+    pendingMessage.value = t('账号尚未激活，请先完成激活后再登录');
     pendingAccount.value = form.username || codeForm.username || emailForm.username;
     pendingChannel.value = (data.channels ?? [])[0] === 'sms' ? 'Sms' : 'Mail';
     return false;
@@ -349,25 +457,25 @@ function handleLoginResult(res: { code: number; message?: string; data?: LoginRe
   if (res.code === 0 && data.accessToken) return true;
 
   if (showCaptcha.value) void loadCaptcha();
-  errorMessage.value = message || '登录失败';
+  errorMessage.value = message || t('登录失败');
   toast.error(errorMessage.value);
   return false;
 }
 
 async function finishLogin(): Promise<void> {
   await appStore.fetchSiteConfig().catch(() => undefined);
-  toast.success('登录成功');
+  toast.success(t('登录成功'));
   await router.push(resolveLoginRedirect(route.query.redirect));
 }
 
 async function handlePasswordLogin() {
   errorMessage.value = '';
   if (!form.username || !form.password) {
-    toast.warning('请输入用户名和密码');
+    toast.warning(t('请输入用户名和密码'));
     return;
   }
   if (showCaptcha.value && !captchaCode.value) {
-    toast.warning('请输入验证码');
+    toast.warning(t('请输入验证码'));
     return;
   }
   loading.value = true;
@@ -381,8 +489,7 @@ async function handlePasswordLogin() {
     if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
     if (handleLoginResult(res)) await finishLogin();
   } catch (ex) {
-    errorMessage.value = ex instanceof Error ? ex.message : '登录失败';
-    toast.error(errorMessage.value);
+    applyFailure(ex);
   } finally {
     loading.value = false;
   }
@@ -393,11 +500,11 @@ async function handleCodeLogin(category: 'mobile' | 'mail') {
   const data = category === 'mobile' ? codeForm : emailForm;
   const loadingRef = category === 'mobile' ? codeLoading : mailLoading;
   if (!data.username) {
-    toast.warning(category === 'mobile' ? '请输入手机号' : '请输入邮箱地址');
+    toast.warning(category === 'mobile' ? t('请输入手机号') : t('请输入邮箱地址'));
     return;
   }
   if (!data.code) {
-    toast.warning('请输入验证码');
+    toast.warning(t('请输入验证码'));
     return;
   }
   loadingRef.value = true;
@@ -407,8 +514,7 @@ async function handleCodeLogin(category: 'mobile' | 'mail') {
     if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
     if (handleLoginResult(res)) await finishLogin();
   } catch (ex) {
-    errorMessage.value = ex instanceof Error ? ex.message : '登录失败';
-    toast.error(errorMessage.value);
+    applyFailure(ex);
   } finally {
     loadingRef.value = false;
   }
@@ -416,7 +522,7 @@ async function handleCodeLogin(category: 'mobile' | 'mail') {
 
 async function submitMfa() {
   if (!mfaCode.value) {
-    mfaError.value = '请输入验证码';
+    mfaError.value = t('请输入验证码');
     return;
   }
   mfaLoading.value = true;
@@ -429,9 +535,9 @@ async function submitMfa() {
       await finishLogin();
       return;
     }
-    mfaError.value = res.message || '验证码错误';
+    mfaError.value = res.message || t('验证码错误');
   } catch (ex) {
-    mfaError.value = ex instanceof Error ? ex.message : '验证失败';
+    mfaError.value = ex instanceof Error ? ex.message : t('验证失败');
   } finally {
     mfaLoading.value = false;
   }
@@ -441,10 +547,10 @@ async function resendActivation() {
   if (!pendingAccount.value) return;
   try {
     await cubeApi.user.sendActivateCode(pendingChannel.value, pendingAccount.value);
-    toast.success('激活信息已发送');
-    pendingMessage.value = '激活信息已发送，请查收后完成激活';
+    toast.success(t('激活信息已发送'));
+    pendingMessage.value = t('激活信息已发送，请查收后完成激活');
   } catch (ex) {
-    toast.error(ex instanceof Error ? ex.message : '发送失败');
+    toast.error(ex instanceof Error ? ex.message : t('发送失败'));
   }
 }
 
@@ -459,15 +565,29 @@ function startCountdown(target: typeof smsCountdown) {
 async function sendLoginCode(channel: 'Sms' | 'Mail') {
   const name = channel === 'Sms' ? codeForm.username : emailForm.username;
   if (!name) {
-    toast.warning(channel === 'Sms' ? '请输入手机号' : '请输入邮箱地址');
+    toast.warning(channel === 'Sms' ? t('请输入手机号') : t('请输入邮箱地址'));
     return;
   }
+  if (showSendCaptcha.value) {
+    if (!captchaId.value) await loadCaptcha();
+    if (!captchaCode.value) {
+      toast.warning(t('请输入图形验证码'));
+      return;
+    }
+  }
   try {
-    await cubeApi.user.sendCode({ channel, username: name, action: 'login' });
-    toast.success('验证码已发送');
+    await cubeApi.user.sendCode({
+      channel,
+      username: name,
+      action: 'login',
+      captchaId: showSendCaptcha.value ? captchaId.value || undefined : undefined,
+      captchaCode: showSendCaptcha.value ? captchaCode.value || undefined : undefined,
+    });
+    toast.success(t('验证码已发送'));
     startCountdown(channel === 'Sms' ? smsCountdown : mailCountdown);
+    if (showSendCaptcha.value) await loadCaptcha();
   } catch (ex) {
-    toast.error(ex instanceof Error ? ex.message : '发送失败');
+    applyFailure(ex, t('发送失败'));
   }
 }
 
@@ -480,27 +600,147 @@ function oauthLogin(name: string) {
 function goRegister() {
   router.push({ path: '/register', query: route.query });
 }
+
+onBeforeUnmount(() => {
+  if (lockTimer) clearInterval(lockTimer);
+  lockTimer = null;
+});
 </script>
 
 <style scoped>
 .login-page {
-  display: flex;
+display: grid;
   justify-content: center;
-  align-items: center;
+align-items: stretch;
   min-height: 100vh;
-  padding: 24px 12px;
-  background: linear-gradient(135deg, #1867c0 0%, #5cbbf6 100%);
+padding: 0;
+  grid-template-columns: minmax(0, 1.15fr) minmax(420px, 0.85fr);
+  gap: 0;
+  background: var(--cube-background, #f4f5f7);
 }
+
+/* 左侧品牌区：设计稿主色渐变，承载产品主张；窄屏隐藏 */
+.login-brand {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 56px 48px 40px;
+  background: linear-gradient(150deg, #1867c0 0%, #14549e 58%, #0d3c74 100%);
+  color: #fff;
+}
+
+.brand-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--cube-radius-lg);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.brand-name {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.brand-title {
+  margin: 8px 0 0;
+  font-size: 30px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.brand-slogan {
+  margin: 0;
+  max-width: 480px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.brand-features {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brand-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.brand-features .v-icon {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.brand-foot {
+  margin-top: auto;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
 .login-card {
   width: 460px;
   max-width: 100%;
+  align-self: center;
+  justify-self: center;
 }
+
+/* 配置了登录背景图时，整页铺图并回到居中单卡 */
+.login-page.has-bg {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+  padding: 24px 12px;
+}
+
+.login-page.has-bg .login-brand {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .login-page {
+    display: flex;
+    grid-template-columns: none;
+    align-items: center;
+    padding: 24px 12px;
+  }
+  .login-brand {
+    display: none;
+  }
+}
+
 .login-header {
   text-align: center;
   padding: 24px 24px 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  position: relative;
+}
+.login-lang {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-start: 8px;
 }
 .captcha-row {
   display: flex;

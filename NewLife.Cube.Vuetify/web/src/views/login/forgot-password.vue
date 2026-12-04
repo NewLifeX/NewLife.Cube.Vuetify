@@ -1,83 +1,83 @@
 <template>
   <div class="forgot-page">
-    <v-card class="forgot-card" elevation="6">
+    <v-card class="forgot-card" elevation="5">
       <div class="forgot-header">
-        <div class="text-h5 font-weight-bold">重置密码</div>
-        <div v-if="siteConfig?.name" class="text-body-2 text-medium-emphasis mt-1">{{ siteConfig.name }}</div>
+        <div class="text-headline-small font-weight-bold">{{ t('重置密码') }}</div>
+        <div v-if="siteConfig?.name" class="text-body-medium text-medium-emphasis mt-1">{{ siteConfig.name }}</div>
       </div>
 
       <v-card-text>
         <v-alert v-if="channels.length === 0" type="warning" variant="tonal" density="compact">
-          站点未开启短信或邮件通道，暂不支持自助重置密码，请联系管理员
+          {{ t('站点未开启短信或邮件通道，暂不支持自助重置密码，请联系管理员') }}
         </v-alert>
 
         <template v-else>
           <v-form v-if="step === 'input'" @submit.prevent="onSendCode">
             <v-text-field
               v-model="form.username"
-              label="手机号或邮箱"
-              placeholder="请输入手机号或邮箱"
+              :label="t('手机号或邮箱')"
+              :placeholder="t('请输入手机号或邮箱')"
               prepend-inner-icon="mdi-account"
               variant="outlined"
               density="comfortable"
               class="mb-2"
             />
-            <v-radio-group v-if="channels.length > 1" v-model="form.channel" inline class="mb-2" label="验证渠道">
-              <v-radio v-for="channel in channels" :key="channel" :label="channel === 'Sms' ? '短信' : '邮箱'" :value="channel" />
+            <v-radio-group v-if="channels.length > 1" v-model="form.channel" inline class="mb-2" :label="t('验证渠道')">
+              <v-radio v-for="channel in channels" :key="channel" :label="channel === 'Sms' ? t('短信') : t('邮箱')" :value="channel" />
             </v-radio-group>
             <div v-if="showCaptcha" class="captcha-row mb-2">
               <v-text-field
                 v-model="captchaCode"
-                label="图形验证码"
-                placeholder="请输入图形验证码"
+                :label="t('图形验证码')"
+                :placeholder="t('请输入图形验证码')"
                 variant="outlined"
                 density="comfortable"
                 hide-details
                 class="captcha-input"
               />
-              <div class="captcha-image" title="点击刷新" @click="loadCaptcha">
-                <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain alt="验证码" />
+              <div class="captcha-image" :title="t('点击刷新')" @click="loadCaptcha">
+                <v-img v-if="captchaImageSrc" :src="captchaImageSrc" width="108" height="40" contain :alt="t('验证码')" />
                 <span v-else class="captcha-svg" v-html="captchaSvg" />
               </div>
             </div>
             <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
-            <v-btn type="submit" color="primary" block size="large" :loading="sending">发送验证码</v-btn>
+            <v-btn type="submit" color="primary" block size="large" :loading="sending">{{ t('发送验证码') }}</v-btn>
             <div class="text-center mt-3">
-              <v-btn variant="text" size="small" @click="router.push('/login')">返回登录</v-btn>
+              <v-btn variant="text" size="small" @click="router.push('/login')">{{ t('返回登录') }}</v-btn>
             </div>
           </v-form>
 
           <v-form v-else @submit.prevent="onConfirmReset">
-            <v-text-field v-model="form.code" label="验证码" placeholder="请输入验证码" variant="outlined" density="comfortable" class="mb-2">
+            <v-text-field v-model="form.code" :label="t('验证码')" :placeholder="t('请输入验证码')" variant="outlined" density="comfortable" class="mb-2">
               <template #append-inner>
                 <v-btn variant="text" size="small" :disabled="countdown > 0" :loading="sending" @click="onSendCode">
-                  {{ countdown > 0 ? `${countdown}s` : '重新发送' }}
+                  {{ countdown > 0 ? `${countdown}s` : t('重新发送') }}
                 </v-btn>
               </template>
             </v-text-field>
             <v-text-field
               v-model="form.newPassword"
-              label="新密码"
+              :label="t('新密码')"
               type="password"
-              placeholder="请输入新密码"
+              :placeholder="t('请输入新密码')"
               variant="outlined"
               density="comfortable"
               class="mb-2"
             />
             <v-text-field
               v-model="form.confirmPassword"
-              label="确认密码"
+              :label="t('确认密码')"
               type="password"
-              placeholder="请再次输入新密码"
+              :placeholder="t('请再次输入新密码')"
               variant="outlined"
               density="comfortable"
               class="mb-2"
             />
             <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
-            <v-btn type="submit" color="primary" block size="large" :loading="submitting">确认重置</v-btn>
+            <v-btn type="submit" color="primary" block size="large" :loading="submitting">{{ t('确认重置') }}</v-btn>
             <div class="text-center mt-3 d-flex justify-center ga-2">
-              <v-btn variant="text" size="small" @click="onBack">上一步</v-btn>
-              <v-btn variant="text" size="small" @click="router.push('/login')">返回登录</v-btn>
+              <v-btn variant="text" size="small" @click="onBack">{{ t('上一步') }}</v-btn>
+              <v-btn variant="text" size="small" @click="router.push('/login')">{{ t('返回登录') }}</v-btn>
             </div>
           </v-form>
         </template>
@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/i18n';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { encryptPassword } from '@newlifex/cube';
@@ -161,11 +162,11 @@ async function loadCaptcha() {
 
 async function onSendCode() {
   if (!form.username) {
-    toast.warning('请输入手机号或邮箱');
+    toast.warning(t('请输入手机号或邮箱'));
     return;
   }
   if (showCaptcha.value && !captchaCode.value) {
-    toast.warning('请输入图形验证码');
+    toast.warning(t('请输入图形验证码'));
     return;
   }
   if (channels.value.length === 1) form.channel = channels.value[0];
@@ -180,15 +181,15 @@ async function onSendCode() {
       captchaCode: captchaCode.value || undefined,
     });
     if (res.code !== 0) {
-      error.value = res.message || '发送失败，请稍后重试';
+      error.value = res.message || t('发送失败，请稍后重试');
       if (showCaptcha.value) await loadCaptcha();
       return;
     }
     step.value = 'verify';
     startCountdown();
-    toast.success('验证码已发送');
+    toast.success(t('验证码已发送'));
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '发送失败，请稍后重试';
+    error.value = ex instanceof Error ? ex.message : t('发送失败，请稍后重试');
   } finally {
     sending.value = false;
   }
@@ -196,7 +197,7 @@ async function onSendCode() {
 
 async function onConfirmReset() {
   if (!form.code) {
-    error.value = '请输入验证码';
+    error.value = t('请输入验证码');
     return;
   }
   const passwordError = validatePassword(form.newPassword, config.value?.security);
@@ -235,13 +236,13 @@ async function onConfirmReset() {
       challengeId,
     });
     if (res.code !== 0) {
-      error.value = res.message || '重置失败，请重试';
+      error.value = res.message || t('重置失败，请重试');
       return;
     }
-    toast.success('密码重置成功，请使用新密码登录');
+    toast.success(t('密码重置成功，请使用新密码登录'));
     await router.push('/login');
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '重置失败，请重试';
+    error.value = ex instanceof Error ? ex.message : t('重置失败，请重试');
   } finally {
     submitting.value = false;
   }

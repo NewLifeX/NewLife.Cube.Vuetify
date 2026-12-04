@@ -9,6 +9,7 @@
  * 空值（null/undefined/空串/空数组）一律不提交，避免后端把空条件当过滤。
  */
 import type { DataField } from '@newlifex/cube';
+import { t } from '@/i18n';
 
 /** 是否关键字字段 */
 export function isKeywordField(field: DataField): boolean {
@@ -54,6 +55,11 @@ export function buildSearchParams(
     }
     const value = form[field.name];
     if (isEmptySearchValue(value)) continue;
+    // 多选以逗号串提交（后端约定 roleId=1,2），避免 qs 序列化成数组下标
+    if (Array.isArray(value)) {
+      params[field.name] = value.map((item) => String(item)).join(',');
+      continue;
+    }
     params[field.name] = typeof value === 'string' ? value.trim() : value;
   }
 
@@ -66,12 +72,12 @@ export function buildSearchParams(
 
 /** 关键字输入占位符 */
 export function searchPlaceholder(field: DataField): string {
-  if (isKeywordField(field)) return '请输入关键字';
+  if (isKeywordField(field)) return t('请输入关键字');
   const label = field.displayName || field.name;
-  if (field.typeName === 'Boolean') return `请选择${label}`;
-  if (field.dataSource && Object.keys(field.dataSource).length > 0) return `请选择${label}`;
-  if (isRangeField(field)) return `请选择${label}`;
-  return `请输入${label}`;
+  if (field.typeName === 'Boolean') return t('请选择{label}', { label });
+  if (field.dataSource && Object.keys(field.dataSource).length > 0) return t('请选择{label}', { label });
+  if (isRangeField(field)) return t('请选择{label}', { label });
+  return t('请输入{label}', { label });
 }
 
 /** 是否有任何搜索条件 */

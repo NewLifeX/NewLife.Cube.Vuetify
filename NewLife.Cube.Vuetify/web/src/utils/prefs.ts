@@ -12,6 +12,8 @@ export interface ColumnPrefs {
   hidden: string[];
   /** 列顺序（字段名） */
   order: string[];
+  /** 固定列：字段名 → 固定侧（C-04） */
+  fixed?: Record<string, 'left' | 'right'>;
 }
 
 const STORAGE_PREFIX = 'cube.vuetify.columns.';
@@ -32,10 +34,18 @@ export function loadColumnPrefs(path: string): ColumnPrefs {
     const raw = store.getItem(STORAGE_PREFIX + path);
     if (!raw) return { hidden: [], order: [] };
     const parsed = JSON.parse(raw) as Partial<ColumnPrefs>;
-    return {
+    const fixed: Record<string, 'left' | 'right'> = {};
+    if (parsed.fixed && typeof parsed.fixed === 'object') {
+      for (const [name, side] of Object.entries(parsed.fixed)) {
+        if (side === 'left' || side === 'right') fixed[name] = side;
+      }
+    }
+    const result: ColumnPrefs = {
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden.map(String) : [],
       order: Array.isArray(parsed.order) ? parsed.order.map(String) : [],
     };
+    if (Object.keys(fixed).length) result.fixed = fixed;
+    return result;
   } catch {
     return { hidden: [], order: [] };
   }
@@ -79,6 +89,15 @@ export function applyColumnPrefs(fields: DataField[], prefs: ColumnPrefs): DataF
     ...field,
     visible: field.visible === false ? false : !hidden.has(lower(field.name)),
   }));
+
+  // 固定列：用户偏好优先，其次沿用元数据（C-04）
+  const fixedMap = new Map(Object.entries(prefs.fixed ?? {}).map(([name, side]) => [lower(name), side]));
+  if (fixedMap.size) {
+    result = result.map((field) => {
+      const side = fixedMap.get(lower(field.name));
+      return side ? { ...field, fixed: side } : field;
+    });
+  }
 
   if (prefs.order?.length) {
     const byName = new Map(result.map((field) => [lower(field.name), field]));

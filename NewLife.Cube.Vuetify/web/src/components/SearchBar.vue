@@ -1,15 +1,15 @@
 <template>
-  <v-card v-if="fields.length" class="search-bar mb-4" variant="outlined">
+  <v-card v-if="fields.length" class="search-bar cube-card mb-4" variant="outlined">
     <v-card-text class="pb-2">
       <v-form @submit.prevent="emit('search')">
-        <v-row dense>
-          <v-col v-for="field in fields" :key="field.name" cols="12" sm="6" md="3">
-            <!-- 关键字 -->
+        <v-row density="compact">
+          <v-col v-for="field in visibleFields" :key="field.name" cols="12" sm="6" md="3">
+            <!-- 关键字（后端 kind=keyword 的统一搜索框） -->
             <v-text-field
               v-if="isKeywordField(field)"
               :model-value="textValue(field.name)"
-              label="关键字"
-              placeholder="请输入关键字"
+              :label="t('关键字')"
+              :placeholder="t('请输入关键字')"
               prepend-inner-icon="mdi-magnify"
               variant="outlined"
               density="comfortable"
@@ -19,41 +19,22 @@
               @keydown.enter.prevent="emit('search')"
             />
 
-            <!-- 日期区间 -->
-            <div v-else-if="isRangeField(field) && isDateField(field)" class="range-row">
-              <v-text-field
-                :model-value="textValue(field.name)"
-                type="date"
-                variant="outlined"
-                density="compact"
-                hide-details
-                @update:model-value="(v: any) => setValue(field.name, v)"
-              />
-              <span class="range-sep">至</span>
-              <v-text-field
-                :model-value="textValue(field.end)"
-                type="date"
-                variant="outlined"
-                density="compact"
-                hide-details
-                @update:model-value="(v: any) => setValue(field.end, v)"
-              />
-            </div>
-
-            <!-- 数值/文本区间 -->
+            <!-- 区间：日期 / 数值 / 文本 -->
             <div v-else-if="isRangeField(field)" class="range-row">
               <v-text-field
                 :model-value="textValue(field.name)"
-                placeholder="开始"
+                :type="rangeInputType(field)"
+                :placeholder="t('开始')"
                 variant="outlined"
                 density="compact"
                 hide-details
                 @update:model-value="(v: any) => setValue(field.name, v)"
               />
-              <span class="range-sep">至</span>
+              <span class="range-sep">{{ t('至') }}</span>
               <v-text-field
                 :model-value="textValue(field.end)"
-                placeholder="结束"
+                :type="rangeInputType(field)"
+                :placeholder="t('结束')"
                 variant="outlined"
                 density="compact"
                 hide-details
@@ -61,20 +42,30 @@
               />
             </div>
 
-            <!-- 枚举 / 布尔 -->
+            <!-- 地区级联 / LOV：复用表单控件，避免搜索区重复实现状态机 -->
+            <FieldInput
+              v-else-if="usesFieldInput(field)"
+              :field="field"
+              :value="model[field.name]"
+              @update:value="(v: any) => setValue(field.name, v)"
+            />
+
+            <!-- 布尔 / 枚举 / 数据源：单选或多选 -->
             <v-select
               v-else-if="hasOptions(field)"
               :model-value="model[field.name] as any"
               :items="optionsOf(field)"
               item-title="label"
               item-value="value"
+              :multiple="isMultiple(field)"
+              :chips="isMultiple(field)"
               :label="field.displayName || field.name"
               :placeholder="searchPlaceholder(field)"
               variant="outlined"
               density="comfortable"
               clearable
               hide-details
-              @update:model-value="(v: any) => setValue(field.name, v)"
+              @update:model-value="(v: any) => setValue(field.name, v ?? undefined)"
             />
 
             <!-- 其它文本 -->
@@ -91,9 +82,18 @@
               @keydown.enter.prevent="emit('search')"
             />
           </v-col>
-          <v-col cols="12" md="auto" class="d-flex align-center ga-2">
-            <v-btn type="submit" color="primary" prepend-icon="mdi-magnify" :loading="loading">搜索</v-btn>
-            <v-btn variant="outlined" @click="emit('reset')">重置</v-btn>
+
+          <v-col cols="12" md="auto" class="d-flex align-center flex-wrap ga-2">
+            <v-btn type="submit" color="primary" prepend-icon="mdi-magnify" :loading="loading">{{ t('搜索') }}</v-btn>
+            <v-btn variant="outlined" @click="emit('reset')">{{ t('重置') }}</v-btn>
+            <v-btn
+              v-if="collapsible"
+              variant="text"
+              :append-icon="expanded ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+              @click="expanded = !expanded"
+            >
+              {{ expanded ? t('收起') : t('展开') }}
+            </v-btn>
           </v-col>
         </v-row>
       </v-form>
@@ -102,12 +102,17 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
 import type { DataField } from '@newlifex/cube';
+import FieldInput from '@/components/FieldInput.vue';
 import { isKeywordField, isRangeField, searchPlaceholder } from '@/utils/search';
+import { t } from '@/i18n';
 
-defineProps<{
+const props = defineProps<{
   fields: DataField[];
   loading?: boolean;
+  /** 超过该数量时折叠，默认 4 个条件 */
+  collapseAfter?: number;
 }>();
 
 const model = defineModel<Record<string, unknown>>({ required: true });
@@ -116,6 +121,22 @@ const emit = defineEmits<{
   (e: 'search'): void;
   (e: 'reset'): void;
 }>();
+
+/** 未展开时展示的条件数 */
+const expanded = ref(false);
+const collapsible = computed(() => props.fields.length > (props.collapseAfter ?? 4));
+const visibleFields = computed(() => {
+  if (!collapsible.value || expanded.value) return props.fields;
+  return props.fields.slice(0, props.collapseAfter ?? 4);
+});
+
+// 条件数量变化（切换实体）时收起
+watch(
+  () => props.fields,
+  () => {
+    expanded.value = false;
+  },
+);
 
 function textValue(key: string): string {
   const value = model.value[key];
@@ -131,6 +152,27 @@ function isDateField(field: DataField): boolean {
   return type === 'datetime' || type === 'date' || type === 'datetimeoffset';
 }
 
+function rangeInputType(field: DataField): string {
+  return isDateField(field) ? 'date' : 'text';
+}
+
+function itemTypeOf(field: DataField): string {
+  return (field.itemType ?? '').trim().toLowerCase();
+}
+
+/** 地区与 LOV 走 FieldInput（级联/远程选项逻辑复用） */
+function usesFieldInput(field: DataField): boolean {
+  const itemType = itemTypeOf(field);
+  if (itemType === 'area' || /^area[1-4]$/.test(itemType)) return true;
+  return !!field.lovCode;
+}
+
+function isMultiple(field: DataField): boolean {
+  if (field.multiple) return true;
+  const itemType = itemTypeOf(field);
+  return itemType === 'multipleselect' || itemType === 'multiselect' || itemType === 'checkboxlist';
+}
+
 function hasOptions(field: DataField): boolean {
   return (field.dataSource && Object.keys(field.dataSource).length > 0) || field.typeName === 'Boolean';
 }
@@ -138,11 +180,14 @@ function hasOptions(field: DataField): boolean {
 function optionsOf(field: DataField): Array<{ value: unknown; label: string }> {
   if (field.typeName === 'Boolean' && (!field.dataSource || !Object.keys(field.dataSource).length)) {
     return [
-      { value: true, label: '是' },
-      { value: false, label: '否' },
+      { value: true, label: t('是') },
+      { value: false, label: t('否') },
     ];
   }
-  return Object.entries(field.dataSource ?? {}).map(([value, label]) => ({ value, label: String(label) }));
+  return Object.entries(field.dataSource ?? {}).map(([value, label]) => {
+    const numeric = value.trim() !== '' && Number.isFinite(Number(value));
+    return { value: numeric ? Number(value) : value, label: String(label) };
+  });
 }
 </script>
 
@@ -150,10 +195,10 @@ function optionsOf(field: DataField): Array<{ value: unknown; label: string }> {
 .range-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--cube-sp-1);
 }
 .range-sep {
-  color: rgba(var(--v-theme-on-surface), 0.6);
-  font-size: 12px;
+  color: var(--cube-on-surface-variant, rgba(0, 0, 0, 0.6));
+  font-size: var(--cube-fs-caption);
 }
 </style>

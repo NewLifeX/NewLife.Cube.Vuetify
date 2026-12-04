@@ -1,0 +1,184 @@
+/*
+ * Vuetify 4 移除了 v3 的全局 CSS reset（`* { padding: 0; margin: 0 }` 与原生 button/input 归零），
+ * 这里按官方升级指南补回等价的 reset，避免已有页面（原生 <p>/<h1-6>/<button> 等）出现默认间距与边框。
+ */
+@layer vuetify-core.reset {
+  * {
+    padding: 0;
+    margin: 0;
+  }
+  a:active,
+  a:hover {
+    outline-width: 0;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: monospace;
+  }
+  pre {
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub,
+  sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  textarea {
+    resize: vertical;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    background-color: transparent;
+    border-style: none;
+  }
+  select {
+    -moz-appearance: none;
+    -webkit-appearance: none;
+  }
+  legend {
+    display: table;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+/*
+ * 设计令牌基线（J-05）。
+ *
+ * 变量由 `theme/tokens.ts` 的 applyDesignTokens() 写入根元素；此处只声明消费方式，
+ * 页面样式禁止再硬编码字号/间距/圆角。
+ */
+:root {
+  --cube-fs-page-title: 20px;
+  --cube-fs-card-title: 16px;
+  --cube-fs-body: 14px;
+  --cube-fs-table: 13px;
+  --cube-fs-caption: 12px;
+  --cube-sp-1: 4px;
+  --cube-sp-2: 8px;
+  --cube-sp-3: 12px;
+  --cube-sp-4: 16px;
+  --cube-sp-5: 24px;
+  --cube-sp-6: 32px;
+  --cube-radius-sm: 2px;
+  --cube-radius: 4px;
+  --cube-radius-lg: 8px;
+  --cube-radius-pill: 16px;
+  --cube-motion: 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+body {
+  font-size: var(--cube-fs-body);
+  font-family: var(--cube-font-sans, Roboto, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 数字列对齐：金额、百分比、计数使用等宽数字，避免跳列 */
+.v-data-table td,
+.v-data-table th,
+.cube-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格行高与字号按令牌收敛，信息密度对齐设计稿 */
+.v-data-table .v-data-table__tr > td {
+  font-size: var(--cube-fs-table);
+  height: var(--cube-h-table-row, 44px);
+}
+
+/* 卡片：轻阴影 + 1px 描边，嵌套卡片不再叠加阴影 */
+.v-card.cube-card {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+}
+
+.cube-card .v-card {
+  box-shadow: none !important;
+}
+
+.cube-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cube-sp-4);
+}
+
+.cube-page-title {
+  font-size: var(--cube-fs-page-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cube-card-title {
+  font-size: var(--cube-fs-card-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cube-caption {
+  font-size: var(--cube-fs-caption);
+  color: var(--cube-on-surface-variant, rgba(0, 0, 0, 0.6));
+}
+
+.cube-mono {
+  font-family: var(--cube-font-mono, ui-monospace, Consolas, monospace);
+  font-size: var(--cube-fs-table);
+}
+
+/* 焦点可见性（键盘导航），不改鼠标点击观感 */
+:focus-visible {
+  outline: 2px solid var(--cube-primary, #1867c0);
+  outline-offset: 2px;
+}
+
+/* RTL：方向性图标镜像，非方向性图标保持原样 */
+[dir='rtl'] .cube-flip-rtl {
+  transform: scaleX(-1);
+}
+
+/* 滚动条轻量化，避免表格横向滚动条压住内容 */
+.cube-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.cube-scroll::-webkit-scrollbar-thumb {
+  background: rgba(var(--v-border-color), 0.4);
+  border-radius: var(--cube-radius-pill);
+}
+
+/* 新增 / 编辑弹窗尺寸：≥1200 宽屏 / 960~1200 中屏 / <960 全宽铺满（D-01） */
+.form-dialog.v-overlay__content {
+  width: min(1040px, 92vw) !important;
+  max-width: min(1040px, 92vw) !important;
+}
+@media (max-width: 1199.98px) {
+  .form-dialog.v-overlay__content {
+    width: min(880px, 94vw) !important;
+    max-width: min(880px, 94vw) !important;
+  }
+}
+@media (max-width: 959.98px) {
+  .form-dialog.v-overlay__content {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0;
+  }
+}

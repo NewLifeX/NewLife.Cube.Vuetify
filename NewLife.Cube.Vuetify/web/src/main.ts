@@ -1,47 +1,32 @@
-import 'vuetify/styles';
-import '@mdi/font/css/materialdesignicons.css';
+import '@/styles/global.css';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { createVuetify } from 'vuetify';
-import * as components from 'vuetify/components';
-import * as directives from 'vuetify/directives';
 import { extractTokenFromHash } from '@newlifex/cube';
 import App from './App.vue';
 import router from './router';
 import cubeApi from './api';
+import { vuetify } from '@/plugins/vuetify';
 import { applyDarkMode, loadDarkMode } from '@/utils/theme';
 import { buildLoginLocation, isAuthPath } from '@/utils/redirect';
+import { applyDocumentLocale, setLocale } from '@/i18n';
+import { loadLanguage } from '@/utils/language';
 
-// SSO 第三方登录回调：后端重定向到 #token=xxx，启动时提取令牌完成自动登录
+// SSO 第三方登录回调：后端重定向到 #token=xxx，启动时提取令牌完成自动登录。
+// 令牌只在此处从 URL 片段读取一次并立即写入 TokenManager，随后清掉地址栏片段，
+// 避免令牌残留在历史记录/Referer 中（J-03）。
 const ssoToken = extractTokenFromHash();
-if (ssoToken) cubeApi.tokenManager.setToken(ssoToken);
+if (ssoToken) {
+  cubeApi.tokenManager.setToken(ssoToken);
+  if (typeof window !== 'undefined' && window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+}
+
+// 界面语言：本地偏好 → 浏览器语言，并同步 <html lang/dir>
+setLocale(loadLanguage());
+applyDocumentLocale();
 
 applyDarkMode(loadDarkMode());
-
-const vuetify = createVuetify({
-  components,
-  directives,
-  theme: {
-    defaultTheme: loadDarkMode() ? 'dark' : 'light',
-    themes: {
-      light: {
-        colors: {
-          primary: '#1867C0',
-          secondary: '#5CBBF6',
-        },
-      },
-      dark: {
-        colors: {
-          primary: '#2196F3',
-          secondary: '#424242',
-        },
-      },
-    },
-  },
-  icons: {
-    defaultSet: 'mdi',
-  },
-});
 
 const app = createApp(App);
 

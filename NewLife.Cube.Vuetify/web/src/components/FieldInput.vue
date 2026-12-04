@@ -8,7 +8,7 @@
       :items="levelOptions"
       item-title="name"
       item-value="id"
-      :label="level === 0 ? '省份' : '下级地区'"
+      :label="level === 0 ? t('省份') : t('下级地区')"
       variant="outlined"
       density="comfortable"
       clearable
@@ -106,8 +106,11 @@
     @update:model-value="(v: any) => emit('update:value', v)"
   >
     <template v-if="wt === 'json'" #append-inner>
-      <v-btn size="x-small" variant="text" :disabled="disabled" @click="formatJson">格式化</v-btn>
-      <v-btn size="x-small" variant="text" :disabled="disabled" @click="compressJson">压缩</v-btn>
+      <v-btn size="x-small" variant="text" :disabled="disabled" @click="formatJson">{{ t('格式化') }}</v-btn>
+      <v-btn size="x-small" variant="text" :disabled="disabled" @click="compressJson">{{ t('压缩') }}</v-btn>
+    </template>
+    <template v-else-if="wt === 'markdown' || wt === 'html'" #append-inner>
+      <v-btn size="x-small" variant="text" @click="previewVisible = true">{{ t('预览') }}</v-btn>
     </template>
   </v-textarea>
 
@@ -126,7 +129,7 @@
   <v-text-field
     v-else-if="wt === 'color'"
     :model-value="value ?? ''"
-    label="颜色值（如 #1867c0）"
+    :label="t('颜色值（如 #1867c0）')"
     variant="outlined"
     density="comfortable"
     hide-details
@@ -143,7 +146,7 @@
     <v-text-field
       :model-value="value ?? ''"
       :label="label"
-      placeholder="选择或输入图标名"
+      :placeholder="t('选择或输入图标名')"
       variant="outlined"
       density="comfortable"
       hide-details
@@ -174,7 +177,7 @@
     <div class="d-flex align-center ga-2">
       <v-text-field
         :model-value="value ?? ''"
-        :label="wt === 'image' ? '图片地址' : '附件地址'"
+        :label="wt === 'image' ? t('图片地址') : t('附件地址')"
         variant="outlined"
         density="comfortable"
         hide-details
@@ -182,13 +185,13 @@
         class="flex-grow-1"
         @update:model-value="(v: any) => emit('update:value', v)"
       />
-      <v-btn v-if="!disabled" variant="tonal" :loading="uploading" @click="chooseFile">上传</v-btn>
-      <v-btn v-if="value && wt === 'file'" variant="text" :href="String(value)" target="_blank" rel="noopener noreferrer">下载</v-btn>
+      <v-btn v-if="!disabled" variant="tonal" :loading="uploading" @click="chooseFile">{{ t('上传') }}</v-btn>
+      <v-btn v-if="value && wt === 'file'" variant="text" :href="String(value)" target="_blank" rel="noopener noreferrer">{{ t('下载') }}</v-btn>
       <input ref="fileInput" type="file" class="hidden-input" :accept="wt === 'image' ? 'image/*' : undefined" @change="onFileChange" />
     </div>
   </div>
 
-  <span v-else-if="wt === 'readonly'" class="text-body-1">{{ value ?? '-' }}</span>
+  <span v-else-if="wt === 'readonly'" class="text-body-large">{{ value ?? '-' }}</span>
 
   <v-text-field
     v-else
@@ -203,11 +206,27 @@
     @update:model-value="(v: any) => emit('update:value', v)"
   />
 
-  <div v-if="wt === 'json' && jsonError" class="text-caption text-error mt-1">{{ jsonError }}</div>
+  <div v-if="wt === 'json' && jsonError" class="text-body-small text-error mt-1">{{ jsonError }}</div>
+
+  <!-- Markdown / 富文本预览（D-03）：渲染前经 XSS 清理（J-04） -->
+  <v-dialog v-if="wt === 'markdown' || wt === 'html'" v-model="previewVisible" max-width="760" scrollable>
+    <v-card>
+      <v-card-title>{{ label }} · {{ t('预览') }}</v-card-title>
+      <v-card-text>
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div class="field-preview" v-html="previewHtml" />
+      </v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn variant="text" @click="previewVisible = false">{{ t('关闭') }}</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { marked } from 'marked';
 import type { AreaOption, DataField, TimeSpanParts, TimeSpanUnit } from '@newlifex/cube';
 import {
   createAreaCascade,
@@ -219,7 +238,9 @@ import {
 import cubeApi from '@/api';
 import { iconOptions, resolveIconName } from '@/utils/icons';
 import { createLovLoader, optionsFromDataSource, type LovOption } from '@/utils/lov';
+import { sanitizeHtml, sanitizeMarkdownHtml } from '@/utils/sanitize';
 import { toast } from '@/utils/toast';
+import { t } from '@/i18n';
 
 const props = defineProps<{
   field: DataField;
@@ -334,9 +355,9 @@ watch(
 );
 
 const spanPartsList = computed(() => [
-  { value: spanParts.value.hours, max: undefined, precision: 0, placeholder: '时' },
-  { value: spanParts.value.minutes, max: 59, precision: 0, placeholder: '分' },
-  { value: spanParts.value.seconds, max: 59, precision: spanUnit.value === 'milliseconds' ? 3 : 0, placeholder: '秒' },
+  { value: spanParts.value.hours, max: undefined, precision: 0, placeholder: t('时') },
+  { value: spanParts.value.minutes, max: 59, precision: 0, placeholder: t('分') },
+  { value: spanParts.value.seconds, max: 59, precision: spanUnit.value === 'milliseconds' ? 3 : 0, placeholder: t('秒') },
 ]);
 
 const SPAN_KEYS: (keyof TimeSpanParts)[] = ['hours', 'minutes', 'seconds'];
@@ -362,7 +383,7 @@ watch(
       JSON.parse(text);
       jsonError.value = '';
     } catch (ex) {
-      jsonError.value = ex instanceof Error ? ex.message : 'JSON 格式不正确';
+      jsonError.value = ex instanceof Error ? ex.message : t('JSON 格式不正确');
     }
   },
 );
@@ -387,6 +408,20 @@ function compressJson() {
   if (parsed !== undefined) emit('update:value', JSON.stringify(parsed));
 }
 
+// ── Markdown / HTML 预览 ──
+const previewVisible = ref(false);
+const previewHtml = computed(() => {
+  const text = String(props.value ?? '');
+  if (wt.value === 'markdown') {
+    try {
+      return sanitizeMarkdownHtml(marked.parse(text, { async: false }) as string);
+    } catch {
+      return sanitizeHtml(text);
+    }
+  }
+  return sanitizeHtml(text);
+});
+
 // ── 上传 ──
 const fileInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
@@ -401,7 +436,7 @@ async function onFileChange(event: Event) {
   input.value = '';
   if (!file) return;
   if (!props.uploadType) {
-    toast.warning('当前字段不支持上传，请直接填写地址');
+    toast.warning(t('当前字段不支持上传，请直接填写地址'));
     return;
   }
   uploading.value = true;
@@ -413,12 +448,12 @@ async function onFileChange(event: Event) {
     const path = (res.data as { filePath?: string } | null)?.filePath;
     if (path) {
       emit('update:value', path);
-      toast.success('上传成功');
+      toast.success(t('上传成功'));
     } else {
-      toast.error(res.message || '上传失败');
+      toast.error(res.message || t('上传失败'));
     }
   } catch (ex) {
-    toast.error(ex instanceof Error ? ex.message : '上传失败');
+    toast.error(ex instanceof Error ? ex.message : t('上传失败'));
   } finally {
     uploading.value = false;
   }
@@ -515,5 +550,30 @@ watch(
 
 .hidden-input {
   display: none;
+}
+
+.field-preview {
+  font-size: var(--cube-fs-body);
+  line-height: 1.6;
+  word-break: break-word;
+}
+.field-preview :deep(pre) {
+  padding: var(--cube-sp-3);
+  background: var(--cube-surface-variant, rgba(0, 0, 0, 0.04));
+  border-radius: var(--cube-radius);
+  overflow: auto;
+}
+.field-preview :deep(table) {
+  border-collapse: collapse;
+  width: 100%;
+}
+.field-preview :deep(th),
+.field-preview :deep(td) {
+  border: 1px solid var(--cube-outline-variant, rgba(0, 0, 0, 0.12));
+  padding: 4px 8px;
+  text-align: start;
+}
+.field-preview :deep(img) {
+  max-width: 100%;
 }
 </style>

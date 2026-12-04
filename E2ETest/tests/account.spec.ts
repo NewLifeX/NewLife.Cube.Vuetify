@@ -24,11 +24,11 @@ test.describe('账号中心', () => {
   test('用户菜单可进入个人资料与安全设置', async ({ page }) => {
     await page.goto('/home');
     await page.getByRole('button', { name: '管理员' }).click();
-    await page.getByText('个人资料', { exact: true }).click();
+    await page.getByText('个人中心', { exact: true }).click();
     await page.waitForURL('**/account/profile');
 
     await page.getByRole('button', { name: '管理员' }).click();
-    await page.getByText('安全设置', { exact: true }).click();
+    await page.getByText('安全中心', { exact: true }).click();
     await page.waitForURL('**/account/security');
   });
 });

@@ -1,41 +1,71 @@
 <template>
   <v-container class="profile-page">
-    <v-card max-width="960" class="mx-auto">
+    <v-card max-width="960" class="mx-auto cube-card">
       <v-card-title class="d-flex align-center">
-        个人资料
+        {{ t('个人资料') }}
         <v-spacer />
-        <v-btn variant="text" @click="router.push('/home')">返回首页</v-btn>
-        <v-btn color="primary" :loading="saving" @click="save">保存</v-btn>
+        <v-btn variant="text" @click="router.push('/home')">{{ t('返回首页') }}</v-btn>
+        <v-btn color="primary" :loading="saving" @click="save">{{ t('保存') }}</v-btn>
       </v-card-title>
+      <AccountNav />
       <v-card-text>
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
 
         <div class="avatar-block">
           <v-avatar size="72" color="primary">
             <v-img v-if="form.avatar" :src="form.avatar" alt="" />
-            <span v-else class="text-h5 text-white">{{ (form.displayName || form.name || 'U').charAt(0) }}</span>
+            <span v-else class="text-headline-small text-white">{{ (form.displayName || form.name || 'U').charAt(0) }}</span>
           </v-avatar>
           <div class="avatar-actions">
-            <v-text-field v-model="form.avatar" label="头像地址" variant="outlined" density="comfortable" hide-details class="avatar-input" />
-            <v-btn variant="tonal" :loading="uploading" @click="chooseAvatar">上传头像</v-btn>
+            <v-text-field v-model="form.avatar" :label="t('头像地址')" variant="outlined" density="comfortable" hide-details class="avatar-input" />
+            <v-btn variant="tonal" :loading="uploading" @click="chooseAvatar">{{ t('上传头像') }}</v-btn>
             <input ref="avatarInput" type="file" accept="image/*" class="hidden-input" @change="onAvatarFile" />
           </div>
         </div>
 
-        <v-row dense>
+        <v-row density="compact" class="mb-2">
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('在线状态') }}</div>
+            <v-chip size="small" variant="tonal" :color="info?.online ? 'success' : 'default'" class="mt-1">
+              {{ info?.online ? t('在线') : t('离线') }}
+            </v-chip>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('登录次数') }}</div>
+            <div class="cube-tabular">{{ info?.logins ?? '-' }}</div>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('上次登录') }}</div>
+            <div>{{ formatDateTime(info?.lastLogin, true) || '-' }}</div>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('登录地址') }}</div>
+            <div class="cube-mono">{{ info?.lastLoginIP || '-' }}</div>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('注册时间') }}</div>
+            <div>{{ formatDateTime(info?.registerTime, true) || '-' }}</div>
+          </v-col>
+          <v-col cols="12" sm="4">
+            <div class="cube-caption">{{ t('角色') }}</div>
+            <div>{{ info?.roleName || '-' }}</div>
+          </v-col>
+        </v-row>
+
+        <v-row density="compact">
           <v-col cols="12" sm="6">
-            <v-text-field :model-value="form.name" label="用户名" variant="outlined" density="comfortable" disabled />
+            <v-text-field :model-value="form.name" :label="t('用户名')" variant="outlined" density="comfortable" disabled />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field :model-value="form.roleName || '-'" label="角色" variant="outlined" density="comfortable" disabled />
+            <v-text-field :model-value="form.roleName || '-'" :label="t('角色')" variant="outlined" density="comfortable" disabled />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field v-model="form.displayName" label="昵称" variant="outlined" density="comfortable" />
+            <v-text-field v-model="form.displayName" :label="t('昵称')" variant="outlined" density="comfortable" />
           </v-col>
           <v-col cols="12" sm="6">
             <v-select
               v-model="form.sex"
-              label="性别"
+              :label="t('性别')"
               :items="sexOptions"
               item-title="label"
               item-value="value"
@@ -44,19 +74,19 @@
             />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field v-model="form.mail" label="邮箱" placeholder="请输入邮箱" variant="outlined" density="comfortable" />
+            <v-text-field v-model="form.mail" :label="t('邮箱')" :placeholder="t('请输入邮箱')" variant="outlined" density="comfortable" />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field v-model="form.mobile" label="手机" placeholder="请输入手机号" variant="outlined" density="comfortable" />
+            <v-text-field v-model="form.mobile" :label="t('手机')" :placeholder="t('请输入手机号')" variant="outlined" density="comfortable" />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field v-model="form.birthday" label="生日" type="date" variant="outlined" density="comfortable" />
+            <v-text-field v-model="form.birthday" :label="t('生日')" type="date" variant="outlined" density="comfortable" />
           </v-col>
           <v-col cols="12" sm="6">
-            <v-text-field :model-value="form.registerTime || '-'" label="注册时间" variant="outlined" density="comfortable" disabled />
+            <v-text-field :model-value="form.registerTime || '-'" :label="t('注册时间')" variant="outlined" density="comfortable" disabled />
           </v-col>
           <v-col cols="12">
-            <v-textarea v-model="form.remark" label="备注" variant="outlined" rows="2" auto-grow />
+            <v-textarea v-model="form.remark" :label="t('备注')" variant="outlined" rows="2" auto-grow />
           </v-col>
         </v-row>
       </v-card-text>
@@ -70,6 +100,9 @@ import { useRouter } from 'vue-router';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
+import AccountNav from '@/components/AccountNav.vue';
+import { formatDateTime } from '@/utils/format';
+import { t } from '@/i18n';
 import { toast } from '@/utils/toast';
 
 const router = useRouter();
@@ -79,11 +112,13 @@ const saving = ref(false);
 const uploading = ref(false);
 const error = ref('');
 const avatarInput = ref<HTMLInputElement | null>(null);
+/** 账号概览（G-01）：在线状态/登录次数/上次登录/IP/注册时间 */
+const info = ref<UserInfo | null>(null);
 
 const sexOptions = [
-  { label: '未知', value: 0 },
-  { label: '男', value: 1 },
-  { label: '女', value: 2 },
+  { label: t('未知'), value: 0 },
+  { label: t('男'), value: 1 },
+  { label: t('女'), value: 2 },
 ];
 
 const form = reactive({
@@ -118,9 +153,10 @@ async function load() {
   error.value = '';
   try {
     const res = await cubeApi.user.profile();
+    info.value = res.data ?? null;
     applyUser(res.data);
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '资料加载失败';
+    error.value = ex instanceof Error ? ex.message : t('资料加载失败');
   } finally {
     loading.value = false;
   }
@@ -137,16 +173,16 @@ async function onAvatarFile(event: Event) {
   if (!file) return;
   uploading.value = true;
   try {
-    const res = await cubeApi.page.uploadFile('/Admin/User', file, { id: Number(userStore.userInfo?.id ?? 0), title: '头像' });
+    const res = await cubeApi.page.uploadFile('/Admin/User', file, { id: Number(userStore.userInfo?.id ?? 0), title: t('头像') });
     const path = res.data?.filePath;
     if (path) {
       form.avatar = String(path);
-      toast.success('头像已上传，保存后生效');
+      toast.success(t('头像已上传，保存后生效'));
     } else {
-      toast.error(res.message || '上传失败');
+      toast.error(res.message || t('上传失败'));
     }
   } catch (ex) {
-    toast.error(ex instanceof Error ? ex.message : '上传失败');
+    toast.error(ex instanceof Error ? ex.message : t('上传失败'));
   } finally {
     uploading.value = false;
   }
@@ -167,14 +203,14 @@ async function save() {
       remark: form.remark || null,
     });
     if (res.code !== 0) {
-      error.value = res.message || '保存失败';
+      error.value = res.message || t('保存失败');
       return;
     }
-    toast.success('资料已保存');
+    toast.success(t('资料已保存'));
     await userStore.fetchUserInfo();
     applyUser(res.data);
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '保存失败';
+    error.value = ex instanceof Error ? ex.message : t('保存失败');
   } finally {
     saving.value = false;
   }
