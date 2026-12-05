@@ -256,7 +256,7 @@
         <v-card-text class="form-dialog-body">
           <v-alert v-if="formError" type="error" variant="tonal" density="compact" class="mb-3">{{ formError }}</v-alert>
           <v-form>
-            <section v-for="group in formGroups" :key="group.category" class="form-section">
+            <section v-for="group in formGroups" :key="group.key" class="form-section">
               <h3 v-if="formGroups.length > 1" class="form-section-title">{{ group.category }}</h3>
               <div class="form-grid">
                 <div v-for="field in group.fields" :key="field.name" class="form-field" :class="{ 'form-field--wide': isWideField(field) }">
@@ -612,14 +612,16 @@ const formFields = computed<DataField[]>(() => {
 });
 
 const formGroups = computed(() => {
-  const map = new Map<string, DataField[]>();
+  // 未分类字段归入默认组并置首；默认组键为空串，避免与同名分类合并
+  const map = new Map<string, DataField[]>([['', []]]);
   for (const field of formFields.value) {
     if (!isFieldVisible(field, formData)) continue;
-    const category = field.category || t('基本信息');
-    if (!map.has(category)) map.set(category, []);
-    map.get(category)!.push(field);
+    const key = field.category?.trim() || '';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(field);
   }
-  return Array.from(map.entries()).map(([category, fields]) => ({ category, fields }));
+  if (!map.get('')!.length) map.delete('');
+  return Array.from(map.entries()).map(([key, fields]) => ({ key, category: key || t('基本信息'), fields }));
 });
 
 // ── 详情 ──
