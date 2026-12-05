@@ -4,19 +4,12 @@
       <v-form @submit.prevent="emit('search')">
         <v-row density="compact">
           <v-col v-for="field in visibleFields" :key="field.name" cols="12" sm="6" md="3">
-            <!-- 关键字（后端 kind=keyword 的统一搜索框） -->
-            <v-text-field
-              v-if="isKeywordField(field)"
-              :model-value="textValue(field.name)"
-              :label="t('关键字')"
-              :placeholder="t('请输入关键字')"
-              prepend-inner-icon="mdi-magnify"
-              variant="outlined"
-              density="comfortable"
-              clearable
-              hide-details
+            <!-- 用户等大基数关联：远程模糊选择，提交用户编号 -->
+            <UserSearchSelect
+              v-if="isUserField(field)"
+              :model-value="model[field.name] as any"
+              :placeholder="t('请输入用户名')"
               @update:model-value="(v: any) => setValue(field.name, v)"
-              @keydown.enter.prevent="emit('search')"
             />
 
             <!-- 区间：日期 / 数值 / 文本 -->
@@ -84,6 +77,20 @@
           </v-col>
 
           <v-col cols="12" md="auto" class="d-flex align-center flex-wrap ga-2">
+            <!-- 关键字是最后一个查询项：紧邻搜索按钮、无标签 -->
+            <v-text-field
+              v-if="keywordField"
+              :model-value="textValue(keywordName)"
+              :placeholder="t('请输入关键字')"
+              prepend-inner-icon="mdi-magnify"
+              variant="outlined"
+              density="comfortable"
+              clearable
+              hide-details
+              class="search-keyword"
+              @update:model-value="(v: any) => setValue(keywordName, v)"
+              @keydown.enter.prevent="emit('search')"
+            />
             <v-btn type="submit" color="primary" prepend-icon="mdi-magnify" :loading="loading">{{ t('搜索') }}</v-btn>
             <v-btn variant="outlined" @click="emit('reset')">{{ t('重置') }}</v-btn>
             <v-btn
@@ -105,7 +112,8 @@
 import { computed, ref, watch } from 'vue';
 import type { DataField } from '@newlifex/cube';
 import FieldInput from '@/components/FieldInput.vue';
-import { isKeywordField, isRangeField, searchPlaceholder } from '@/utils/search';
+import UserSearchSelect from '@/components/UserSearchSelect.vue';
+import { isKeywordField, isRangeField, isUserField, searchPlaceholder } from '@/utils/search';
 import { t } from '@/i18n';
 
 const props = defineProps<{
@@ -122,12 +130,17 @@ const emit = defineEmits<{
   (e: 'reset'): void;
 }>();
 
-/** 未展开时展示的条件数 */
+/** 关键字查询项（kind=keyword）：最后一个查询项，紧邻搜索按钮且无标签 */
+const keywordField = computed(() => props.fields.find((field) => isKeywordField(field)));
+const keywordName = computed(() => keywordField.value?.name ?? 'q');
+const conditionFields = computed(() => props.fields.filter((field) => !isKeywordField(field)));
+
+/** 未展开时展示的条件数（关键字不计入折叠） */
 const expanded = ref(false);
-const collapsible = computed(() => props.fields.length > (props.collapseAfter ?? 4));
+const collapsible = computed(() => conditionFields.value.length > (props.collapseAfter ?? 4));
 const visibleFields = computed(() => {
-  if (!collapsible.value || expanded.value) return props.fields;
-  return props.fields.slice(0, props.collapseAfter ?? 4);
+  if (!collapsible.value || expanded.value) return conditionFields.value;
+  return conditionFields.value.slice(0, props.collapseAfter ?? 4);
 });
 
 // 条件数量变化（切换实体）时收起
@@ -196,6 +209,10 @@ function optionsOf(field: DataField): Array<{ value: unknown; label: string }> {
   display: flex;
   align-items: center;
   gap: var(--cube-sp-1);
+}
+.search-keyword {
+  width: 220px;
+  min-width: 160px;
 }
 .range-sep {
   color: var(--cube-on-surface-variant, rgba(0, 0, 0, 0.6));
