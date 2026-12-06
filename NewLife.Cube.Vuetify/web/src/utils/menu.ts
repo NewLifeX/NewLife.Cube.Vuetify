@@ -3,7 +3,8 @@
  * 路径面包屑、快捷入口（`~` 根菜单）与图标映射。
  *
  * 数据来自 `/Cube/MenuTree`：后端按库中源文计算并下发 `pinYin`/`initials`（B-06）。
- * 隐藏菜单（visible=false）不进入侧栏，但**参与搜索**——隐藏页可由链接打开，同样应能搜到。
+ * 隐藏菜单（visible=false）不进入侧栏，但**参与搜索**——隐藏页可由链接打开，同样应能搜到；
+ * 后端显式下发 `searchable=false` 的菜单（如租户关系页）只保留深链，不参与搜索。
  */
 import type { MenuItem } from '@newlifex/cube';
 
@@ -110,6 +111,65 @@ export function findMenuChain(menus: MenuItem[], path: string): MenuItem[] {
   return best;
 }
 
+/** 带菜单描述的菜单节点：remark 由后端 /Cube/MenuTree 下发，共享 MenuItem 类型暂未声明 */
+export interface MenuNode extends MenuItem {
+  /** 菜单描述（列表页头右侧展示） */
+  remark?: string;
+}
+
+/** 查找 URL 精确命中的菜单（忽略大小写与尾斜杠）；同 URL 优先可见菜单，隐藏菜单仅作兜底 */
+function findExactMenu(menus: MenuItem[], path: string): MenuItem | null {
+  const target = normalizeUrl(path);
+  if (!target) return null;
+
+  let hidden: MenuItem | null = null;
+  const walk = (items: MenuItem[]): MenuItem | null => {
+    for (const item of items) {
+      if (normalizeUrl(item.url) === target) {
+        if (item.visible !== false) return item;
+        hidden ??= item;
+      }
+      if (item.children?.length) {
+        const hit = walk(item.children as MenuItem[]);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  return walk(menus ?? []) ?? hidden;
+}
+
+/** 列表页头文案 */
+export interface ListPageHeader {
+  /** 当前菜单显示名 */
+  title: string;
+  /** 当前菜单描述；无描述时为空串 */
+  remark: string;
+}
+
+/**
+ * 解析列表页头：左侧当前菜单名，右侧菜单描述（remark）。
+ *
+ * 优先按 URL 精确命中（忽略大小写与尾斜杠）；同 URL 重复时优先可见菜单，避免隐藏菜单覆盖正式菜单；
+ * 未命中时回退 {@link findMenuChain} 的既有层级规则，保持深层路由兜底行为不变。
+ * 未命中菜单或菜单名为空时返回 null，描述为空串时由调用方隐藏右侧。
+ *
+ * @param menus 菜单树
+ * @param path 当前路由路径
+ * @returns 页头文案；无可用菜单时返回 null
+ */
+export function resolveListPageHeader(menus: MenuItem[], path: string): ListPageHeader | null {
+  const exact = findExactMenu(menus ?? [], path);
+  const chain = exact ? [] : findMenuChain(menus ?? [], path);
+  const current = (exact ?? chain[chain.length - 1]) as MenuNode | undefined;
+  if (!current) return null;
+
+  const title = (current.displayName ?? '').trim() || (current.name ?? '').trim();
+  if (!title) return null;
+
+  return { title, remark: String(current.remark ?? '').trim() };
+}
+
 /** 叶子菜单（有 URL 的可跳转项） */
 export function leafMenus(menus: MenuItem[]): MenuItem[] {
   return flattenMenus(menus).filter((item) => !!item.url);
@@ -149,10 +209,16 @@ export function quickMenus(menus: MenuItem[]): MenuItem[] {
   return list.slice(0, 8);
 }
 
-/** 参与搜索的菜单：有实际地址，且不是 `~` 快捷入口根 */
+/** 后端 /Cube/MenuTree 下发的搜索开关：显式 false 表示页面只能从业务入口进入 */
+interface SearchableMenu extends MenuItem {
+  /** 是否参与菜单搜索；未下发时沿用旧行为（参与） */
+  searchable?: boolean;
+}
+
+/** 参与搜索的菜单：有实际地址、不是 `~` 快捷入口根，且后端未显式声明 searchable=false */
 function isSearchableMenu(menu: MenuItem): boolean {
   const url = (menu.url ?? '').trim();
-  return !!url && !isQuickMenu(url);
+  return !!url && !isQuickMenu(url) && (menu as SearchableMenu).searchable !== false;
 }
 
 /** 关键字切分：忽略大小写，空白分隔 */
@@ -218,7 +284,7 @@ function scoreMenu(menu: MenuItem, keyword: string, info: MenuPathInfo): number 
 /**
  * 菜单模糊搜索（B-06）：名称、菜单名、地址、拼音全拼、首字母与父级路径任一命中即可。
  *
- * 空格分隔多关键字时要求全部命中；隐藏菜单同样参与。
+ * 空格分隔多关键字时要求全部命中；隐藏菜单同样参与，显式 `searchable=false` 的菜单除外。
  *
  * @param menus 菜单树
  * @param keyword 搜索关键字
