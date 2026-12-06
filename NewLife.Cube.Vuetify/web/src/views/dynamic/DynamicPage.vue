@@ -296,21 +296,26 @@
         <v-card-text>
           <v-table density="compact">
             <tbody>
-              <tr v-for="field in detailFields" :key="field.name">
-                <td class="font-weight-bold detail-label">{{ field.displayName || field.name }}</td>
-                <td>
-                  <a
-                    v-if="detailLink(field)"
-                    :href="detailLink(field)!.href"
-                    :target="detailLink(field)!.target"
-                    rel="noopener noreferrer"
-                  >{{ detailLink(field)!.text }}</a>
-                  <span v-else class="detail-value">
-                    <CellValue v-if="formatFieldValue(field, rawFieldValue(detailData, field))" :value="cellRender(field, detailData)" />
-                    <template v-else>-</template>
-                  </span>
-                </td>
-              </tr>
+              <template v-for="group in detailGroups" :key="group.key">
+                <tr v-if="detailGroups.length > 1">
+                  <td colspan="2" class="detail-group-title">{{ group.category }}</td>
+                </tr>
+                <tr v-for="field in group.fields" :key="field.name">
+                  <td class="font-weight-bold detail-label">{{ field.displayName || field.name }}</td>
+                  <td>
+                    <a
+                      v-if="detailLink(field)"
+                      :href="detailLink(field)!.href"
+                      :target="detailLink(field)!.target"
+                      rel="noopener noreferrer"
+                    >{{ detailLink(field)!.text }}</a>
+                    <span v-else class="detail-value">
+                      <CellValue v-if="formatFieldValue(field, rawFieldValue(detailData, field))" :value="cellRender(field, detailData)" />
+                      <template v-else>-</template>
+                    </span>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </v-table>
         </v-card-text>
@@ -611,18 +616,20 @@ const formFields = computed<DataField[]>(() => {
   return fields.length ? fields : [...state.addFields, ...state.editFields].map((item) => item.field);
 });
 
-const formGroups = computed(() => {
-  // 未分类字段归入默认组并置首；默认组键为空串，避免与同名分类合并
+/** 按 Category 分组：未分类字段归入默认组并置首，默认组键为空串，避免与同名分类合并 */
+function groupByCategory(fields: DataField[], filter?: (field: DataField) => boolean) {
   const map = new Map<string, DataField[]>([['', []]]);
-  for (const field of formFields.value) {
-    if (!isFieldVisible(field, formData)) continue;
+  for (const field of fields) {
+    if (filter && !filter(field)) continue;
     const key = field.category?.trim() || '';
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(field);
   }
   if (!map.get('')!.length) map.delete('');
-  return Array.from(map.entries()).map(([key, fields]) => ({ key, category: key || t('基本信息'), fields }));
-});
+  return Array.from(map.entries()).map(([key, groupFields]) => ({ key, category: key || t('基本信息'), fields: groupFields }));
+}
+
+const formGroups = computed(() => groupByCategory(formFields.value, (field) => isFieldVisible(field, formData)));
 
 // ── 详情 ──
 const detailVisible = ref(false);
@@ -631,6 +638,7 @@ const detailFields = computed<DataField[]>(() => {
   const fields = state.detailFields.map((item) => item.field);
   return fields.length ? fields : allListFields.value;
 });
+const detailGroups = computed(() => groupByCategory(detailFields.value));
 
 // ── 图表 ──
 const chartList = ref<unknown[]>([]);
@@ -1842,6 +1850,12 @@ onBeforeUnmount(() => {
 }
 .detail-label {
   width: 180px;
+}
+.detail-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgba(var(--v-theme-on-surface), 0.6);
 }
 .detail-value {
   white-space: pre-wrap;
