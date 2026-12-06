@@ -50,6 +50,13 @@ describe('buildSearchParams', () => {
     expect(buildSearchParams(multi, { RoleId: [1, 2] })).toEqual({ RoleId: '1,2' });
     expect(buildSearchParams(multi, { RoleId: [] })).toEqual({});
   });
+
+  it('用户选择按编号提交，清空后不提交', () => {
+    const user = [field({ name: 'UserId', typeName: 'Int32', itemType: 'user' })];
+    expect(buildSearchParams(user, { UserId: 7 })).toEqual({ UserId: 7 });
+    expect(buildSearchParams(user, { UserId: undefined })).toEqual({});
+    expect(buildSearchParams(user, { UserId: '' })).toEqual({});
+  });
 });
 
 describe('空值与占位符', () => {

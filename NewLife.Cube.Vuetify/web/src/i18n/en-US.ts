@@ -712,4 +712,6 @@ export const EN_US: Record<string, string> = {
   '激活信息已发送至：': 'Activation details were sent to: ',
   '请查收': 'Please check the activation details sent via ',
   '中的激活信息。': '.',
+  '用户搜索失败，请重试': 'User search failed. Please try again.',
+  '无法确定关联键是否可空，不能清空{label}；请重新选择用户或取消修改': 'Cannot clear {label}: the association key nullability is unknown. Select a user again or cancel the change.',
 };

@@ -22,6 +22,11 @@ export function isUserField(field: DataField): boolean {
   return (field.itemType ?? '').trim().toLowerCase() === 'user';
 }
 
+/** 是否映射型用户字段：提交关联键，且元数据未下发关联键自身的可空性 */
+export function isMappedUserField(field: DataField): boolean {
+  return isUserField(field) && !!field.mapField;
+}
+
 /** 是否区间字段 */
 export function isRangeField(field: DataField): field is DataField & { end: string } {
   return field.kind === 'range' && !!field.end;

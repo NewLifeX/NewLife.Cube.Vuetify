@@ -21,6 +21,8 @@
                 <FieldInput
                   :field="field"
                   :value="configData[formKeyOf(field, configData)]"
+                  :initial-value="configBaseline[formKeyOf(field, configData)]"
+                  :initial-label="configLabels[field.name]"
                   :disabled="!state.canEdit"
                   :upload-type="typePath"
                   @update:value="(v: any) => (configData[formKeyOf(field, configData)] = v)"
@@ -41,6 +43,12 @@
       <component v-else-if="pageRenderer" :is="pageRenderer" :page="typePath" :props="state.ui?.props ?? {}" />
 
       <template v-else>
+        <!-- 列表页头（C-01）：左侧当前菜单名，右侧菜单描述（/Cube/MenuTree 的 remark） -->
+        <header v-if="pageHeader" class="page-head">
+          <h1 class="cube-page-title page-head__title" :title="pageHeader.title">{{ pageHeader.title }}</h1>
+          <p v-if="pageHeader.remark" class="cube-caption page-head__remark" :title="pageHeader.remark">{{ pageHeader.remark }}</p>
+        </header>
+
         <!-- 搜索区 -->
         <SearchBar
           v-if="showSearch && searchFields.length"
@@ -267,10 +275,12 @@
                   <FieldInput
                     :field="field"
                     :value="formData[formKeyOf(field, formData)]"
+                    :initial-value="formBaseline[formKeyOf(field, formData)]"
+                    :initial-label="formLabels[field.name]"
                     :upload-type="typePath"
                     :record-id="isEdit ? formRecordId : undefined"
                     :parent-value="parentValueOf(field)"
-                    :disabled="!!field.readOnly"
+                    :disabled="!!field.readOnly && !field.mapField"
                     @update:value="(v: any) => (formData[formKeyOf(field, formData)] = v)"
                   />
                   <div v-if="formErrors[field.name]" class="text-body-small text-error mt-1">{{ formErrors[field.name] }}</div>
@@ -492,6 +502,7 @@ import {
 import * as echarts from 'echarts';
 import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
+import { resolveListPageHeader } from '@/utils/menu';
 import ColumnSetting from '@/components/ColumnSetting.vue';
 import CellValue from '@/components/CellValue';
 import FieldInput from '@/components/FieldInput.vue';
@@ -511,7 +522,7 @@ import {
   rawFieldValue,
   resolveFieldLink,
 } from '@/utils/format';
-import { buildSubmitData, formatFieldErrors, isFieldRequired, isFieldVisible, normalizeFieldValue, validateFields } from '@/utils/form';
+import { buildConfigSubmitData, buildSubmitData, formatFieldErrors, isFieldRequired, isFieldVisible, validateFields } from '@/utils/form';
 import { resolveIconName } from '@/utils/icons';
 import { readRowId } from '@/utils/modelField';
 import { applyColumnPrefs, loadColumnPrefs, saveColumnPrefs, type ColumnPrefs } from '@/utils/prefs';
@@ -527,6 +538,8 @@ import { t } from '@/i18n';
 const route = useRoute();
 const userStore = useUserStore();
 const typePath = computed(() => '/' + ((route.params.type as string[]) || []).join('/'));
+/** 列表页头：当前菜单名 + 菜单描述（空描述隐藏） */
+const pageHeader = computed(() => resolveListPageHeader(userStore.menus ?? [], route.path));
 
 // ── 页面状态（PageLogic 驱动） ──
 const state = reactive<PageState>({
@@ -588,6 +601,10 @@ const configData = reactive<Record<string, unknown>>({});
 const configLoading = ref(false);
 const configSaving = ref(false);
 const configError = ref('');
+/** 配置加载基线：区分初始空值与用户实际清空 */
+const configBaseline = ref<Record<string, unknown>>({});
+/** 映射字段的既有显示名（来自配置数据），用于回显优先于编号 */
+const configLabels = ref<Record<string, string>>({});
 
 // ── 表格 ──
 const loading = computed(() => state.loading);
@@ -612,6 +629,10 @@ const formError = ref('');
 const formData = reactive<Record<string, unknown>>({});
 const formErrors = reactive<Record<string, string>>({});
 const formRecordId = ref<string | number | undefined>();
+/** 表单初始值基线：区分初始空值与用户实际清空 */
+const formBaseline = ref<Record<string, unknown>>({});
+/** 映射字段的既有显示名（来自编辑行），用于回显优先于编号 */
+const formLabels = ref<Record<string, string>>({});
 
 const formFields = computed<DataField[]>(() => {
   const mappings = isEdit.value ? state.editFields : state.addFields;
@@ -999,10 +1020,19 @@ async function loadConfigData() {
     const res = await cubeApi.page.getList(typePath.value, {});
     const data = (res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? res.data : {}) as Record<string, unknown>;
     Object.keys(configData).forEach((key) => delete configData[key]);
+    configLabels.value = {};
     for (const field of configFields.value) {
       const sourceKey = resolveModelKey(field, data);
       if (sourceKey in data) configData[formKeyOf(field, configData)] = data[sourceKey];
+      // 映射字段的既有显示名（如 OwnerName）优先用于回显
+      if (field.mapField) {
+        const labelKey = resolveModelKey({ name: field.name }, data);
+        const label = data[labelKey];
+        const text = typeof label === 'string' ? label.trim() : '';
+        if (text && text !== String(data[sourceKey] ?? '')) configLabels.value[field.name] = text;
+      }
     }
+    configBaseline.value = { ...configData };
   } catch (ex) {
     configError.value = ex instanceof Error ? ex.message : t('配置加载失败');
   } finally {
@@ -1014,13 +1044,15 @@ async function saveConfig() {
   configSaving.value = true;
   configError.value = '';
   try {
-    // 配置页保存同样按映射键提交
-    const data: Record<string, unknown> = {};
-    for (const field of configFields.value) {
-      const key = formKeyOf(field, configData);
-      if (key in configData) data[field.mapField || field.name] = normalizeFieldValue(field, configData[key]);
+    // 配置整对象保存：原始未关联值精确恢复；原有效关联被清空时明确报错并阻止
+    const result = buildConfigSubmitData(configFields.value, configData, configBaseline.value);
+    if (result.errors.length || !result.data) {
+      const message = result.errors.length ? formatFieldErrors(result.errors) : t('保存失败');
+      configError.value = message;
+      toast.warning(message);
+      return;
     }
-    await cubeApi.client.put(typePath.value, data);
+    await cubeApi.client.put(typePath.value, result.data);
     toast.success(t('保存成功'));
     await loadConfigData();
   } catch (ex) {
@@ -1105,6 +1137,8 @@ function clearForm() {
   Object.keys(formErrors).forEach((key) => delete formErrors[key]);
   formError.value = '';
   formRecordId.value = undefined;
+  formBaseline.value = {};
+  formLabels.value = {};
 }
 
 function toFormValue(field: DataField, value: unknown): unknown {
@@ -1140,6 +1174,13 @@ function openEdit(row: Record<string, unknown>) {
     const sourceKey = resolveModelKey(field, row);
     const value = field.mapField ? row[sourceKey] ?? row[field.name] : row[sourceKey];
     if (value !== undefined) formData[formKeyOf(field, formData)] = toFormValue(field, value);
+    // 映射字段的既有显示名（如 OwnerName）优先用于回显；仅有编号时不伪造名称
+    if (field.mapField) {
+      const labelKey = resolveModelKey({ name: field.name }, row);
+      const label = row[labelKey];
+      const text = typeof label === 'string' ? label.trim() : '';
+      if (text && text !== String(value ?? '')) formLabels.value[field.name] = text;
+    }
   }
   if (id != null) {
     const pkKey = resolveModelKey({ name: state.pkField }, formData);
@@ -1178,7 +1219,7 @@ function applyAiValues(values: Record<string, unknown>): boolean {
 
 async function submitForm() {
   formError.value = '';
-  const errors = validateFields(formFields.value, formData);
+  const errors = validateFields(formFields.value, formData, formBaseline.value);
   Object.keys(formErrors).forEach((key) => delete formErrors[key]);
   if (errors.length) {
     for (const item of errors) formErrors[item.field] = item.message;
@@ -1188,7 +1229,7 @@ async function submitForm() {
   }
 
   try {
-    const data = buildSubmitData(formFields.value, formData, state.pkField, isEdit.value);
+    const data = buildSubmitData(formFields.value, formData, state.pkField, isEdit.value, formBaseline.value);
     if (isEdit.value) await logic.update_(typePath.value, data);
     else await logic.add(typePath.value, data);
     toast.success(isEdit.value ? t('编辑成功') : t('新增成功'));
@@ -1302,6 +1343,7 @@ const initialSnapshot = ref('');
 
 function snapshotForm() {
   initialSnapshot.value = JSON.stringify(formData);
+  formBaseline.value = JSON.parse(initialSnapshot.value) as Record<string, unknown>;
 }
 
 const formDirty = computed(() => formVisible.value && JSON.stringify(formData) !== initialSnapshot.value);
@@ -1669,6 +1711,40 @@ onBeforeUnmount(() => {
 <style scoped>
 .dynamic-page {
   padding-bottom: 16px;
+}
+.page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cube-sp-3);
+  min-width: 0;
+  margin-bottom: var(--cube-sp-4);
+}
+.page-head__title,
+.page-head__remark {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-head__title {
+  flex: 1 1 auto;
+}
+.page-head__remark {
+  flex: 0 1 auto;
+  max-width: 50%;
+  text-align: end;
+}
+@media (max-width: 599px) {
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--cube-sp-1);
+  }
+  .page-head__remark {
+    max-width: 100%;
+    text-align: start;
+  }
 }
 .toolbar {
   display: flex;

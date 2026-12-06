@@ -1,6 +1,20 @@
 <template>
+  <!-- 用户/大基数关联（ItemType=user，含 Map 虚拟关联）：远程模糊选择，提交用户编号 -->
+  <span v-if="isUserWidget && isUserReadonly" class="text-body-large">{{ userDisplay }}</span>
+  <div v-else-if="isUserWidget" class="field-user">
+    <UserSearchSelect
+      :model-value="value as any"
+      :initial-value="initialValue"
+      :initial-label="initialLabel"
+      :disabled="disabled"
+      :placeholder="t('请输入用户名')"
+      @update:model-value="(v: any) => emit('update:value', v ?? null)"
+    />
+    <div v-if="isMappedUserClearBlocked" class="text-body-small text-error mt-1" role="alert">{{ mappedUserClearError }}</div>
+  </div>
+
   <!-- 地区级联（ItemType=area/area1~4）：按层级渲染多级下拉，提交最后一级编号 -->
-  <div v-if="wt === 'area'" class="field-area">
+  <div v-else-if="wt === 'area'" class="field-area">
     <v-select
       v-for="(levelOptions, level) in areaOptions"
       :key="level"
@@ -236,7 +250,11 @@ import {
   timeSpanUnitOfDescription,
 } from '@newlifex/cube';
 import cubeApi from '@/api';
+import UserSearchSelect from '@/components/UserSearchSelect.vue';
+import { isExplicitUserValueClear, mappedUserClearMessage } from '@/utils/form';
 import { iconOptions, resolveIconName } from '@/utils/icons';
+import { isMappedUserField, isUserField } from '@/utils/search';
+import { isReadonlyUserField, resolveUserDisplay } from '@/utils/userSearch';
 import { createLovLoader, optionsFromDataSource, type LovOption } from '@/utils/lov';
 import { sanitizeHtml, sanitizeMarkdownHtml } from '@/utils/sanitize';
 import { toast } from '@/utils/toast';
@@ -252,6 +270,10 @@ const props = defineProps<{
   recordId?: number | string;
   /** 级联父字段的当前值（枚举子字典过滤） */
   parentValue?: unknown;
+  /** 初始值（用于区分初始空值与用户清空） */
+  initialValue?: unknown;
+  /** 映射字段的既有显示名，优先用于回显 */
+  initialLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -261,6 +283,20 @@ const emit = defineEmits<{
 const mapping = computed(() => resolveWidget(props.field));
 const wt = computed(() => mapping.value.widget);
 const label = computed(() => props.field.displayName || props.field.name);
+
+/** 大基数用户字段（itemType=user，含 Map 虚拟关联）：远程模糊选择，提交用户编号 */
+const isUserWidget = computed(() => isUserField(props.field));
+/** 只读用户字段不渲染可编辑选择器；Map 映射字段按关联键编辑，显示属性 readOnly 不阻止 */
+const isUserReadonly = computed(() => isReadonlyUserField(props.field, !!props.disabled));
+/** 映射用户字段被实际清空：仅用户操作触发，初始 null 未触碰不报错 */
+const isMappedUserClearBlocked = computed(
+  () =>
+    isMappedUserField(props.field) &&
+    isExplicitUserValueClear(props.field, props.value, props.initialValue),
+);
+const mappedUserClearError = computed(() => mappedUserClearMessage(props.field));
+// 只读字段的既有映射名必须对应当前初始 ID，ID 变化后不能继续显示旧用户名称
+const userDisplay = computed(() => resolveUserDisplay(props.value, props.initialValue, props.initialLabel));
 
 const isSelect = computed(() => ['select', 'lov', 'lovMulti', 'mapSelect'].includes(wt.value));
 const isMulti = computed(() => wt.value === 'lovMulti' || !!props.field.multiple || !!mapping.value.props?.multiple);
