@@ -310,7 +310,7 @@
                       rel="noopener noreferrer"
                     >{{ detailLink(field)!.text }}</a>
                     <span v-else class="detail-value">
-                      <CellValue v-if="formatFieldValue(field, rawFieldValue(detailData, field))" :value="cellRender(field, detailData)" />
+                      <CellValue v-if="formatFieldValue(field, rawFieldValue(detailData, field))" :value="cellRender(field, detailData, true)" />
                       <template v-else>-</template>
                     </span>
                   </td>
@@ -501,10 +501,13 @@ import { registerAiFillTarget } from '@/utils/aiFormBridge';
 import { resetAiPageContext, setAiPageContext } from '@/utils/aiContext';
 import {
   formatFieldValue,
+  formatJsonText,
   isColorField,
   isFileField,
   isIconField,
   isImageField,
+  isJsonField,
+  jsonPreview,
   rawFieldValue,
   resolveFieldLink,
 } from '@/utils/format';
@@ -854,7 +857,7 @@ function toggleExpand(item: Record<string, any>) {
 }
 
 // ── 单元格渲染 ──
-function cellRender(field: DataField, record: Record<string, unknown>) {
+function cellRender(field: DataField, record: Record<string, unknown>, full = false) {
   // 自定义字段渲染器优先（C-13：meta.list[].view）
   const custom = renderFieldCell(field, record);
   if (custom !== null) return custom;
@@ -898,6 +901,11 @@ function cellRender(field: DataField, record: Record<string, unknown>) {
   if (isIconField(field) && value) {
     const name = resolveIconName(String(value));
     return h('span', { class: 'cell-icon' }, [h('i', { class: ['mdi', name] }), h('span', String(value))]);
+  }
+  if (isJsonField(field) && value) {
+    return full
+      ? h('pre', { class: 'cell-json' }, formatJsonText(value))
+      : h('span', { class: 'cell-json-preview' }, jsonPreview(value, 80));
   }
   const text = formatFieldValue(field, value);
   return h('span', text);
@@ -1903,6 +1911,24 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.cell-json {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.24);
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.06);
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.cell-json-preview {
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
 }
 :deep(.v-data-table__td) {
   white-space: nowrap;
