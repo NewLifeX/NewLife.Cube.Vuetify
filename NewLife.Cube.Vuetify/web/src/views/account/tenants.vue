@@ -175,11 +175,15 @@ const currentName = computed(() => {
 /**
  * 成员管理入口地址（SPA-63r）：成员页只认路由 tenantId，其余查询参数一律不带。
  *
+ * 指向专用成员页 `/Admin/TenantMembers?tenantId=`（通用动态页只会渲染 CRUD 列表，
+ * 不支持"按用户模糊搜索加入"与启停/移除保护）；同时带上浏览器实际的 `/Admin/TenantUser`
+ * 入口场景由专用页自己的路由处理。
+ *
  * @param tenantId 租户编号
  * @returns 成员页路由
  */
 function memberHref(tenantId: number): string {
-  return `/Admin/TenantUser?tenantId=${encodeURIComponent(String(tenantId))}`;
+  return `/Admin/TenantMembers?tenantId=${encodeURIComponent(String(tenantId))}`;
 }
 
 /** 读取全部成员关系；不分页，超过 10 条也全部可见可切换 */
