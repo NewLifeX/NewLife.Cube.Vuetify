@@ -93,6 +93,13 @@ const routes: RouteRecordRaw[] = [
       },
       // 系统特殊页（H-02 ~ H-06）：必须早于 :type+ 通配
       {
+        // SPA-63r 成员管理专用页：成员列表 + 按用户模糊搜索加入 + 启停/移除（不走通用动态页）
+        path: 'Admin/TenantMembers',
+        name: 'TenantMembers',
+        component: () => import('@/views/admin/tenant-members.vue'),
+        meta: { title: '成员管理' },
+      },
+      {
         path: 'admin/role-permission',
         name: 'RolePermission',
         component: () => import('@/views/admin/role-permission.vue'),
