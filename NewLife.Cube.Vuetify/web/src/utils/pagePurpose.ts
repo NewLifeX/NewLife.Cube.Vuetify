@@ -5,37 +5,54 @@
  * **审计/日志类列表按审计场景排版**——结论列（成功/失败）醒目前移，详细信息列给足宽度。
  *
  * 判定依据是后端下发的列表字段，而不是写死实体名：
- * - 结论列：布尔字段 `Success`/`Result`，或名称含 `success`/`result`/`status`/`fail`/`错误`/`结果` 的字段；
- * - 详情列：名称含 `detail`/`message`/`remark`/`content`/`body`/`error`/`desc`/`详情`/`信息`/`原因`/`内容` 的字段。
+ * - 结论列：**按字段名**判定的布尔列（`Success` 经后端 `DisplayName` 改名为 `Result`，
+ *   所以不能只按显示名匹配）；字段名命中 `success`/`result`/`fail` 且类型为布尔；
+ * - 详情列：字段名或显示名命中 `detail`/`message`/`remark`/`content`/`body`/`error`/`desc`/`详情`/`信息`/`原因`/`内容`。
  *
  * 命中结论列即视为审计场景；随后把结论列提到最前、详情列加宽，其余列顺序与宽度保持不变。
  */
 import type { DataField } from '@newlifex/cube';
 
-/** 结论列名称模式 */
-const RESULT_PATTERN = /(success|result|status|fail|errorcode|结论|结果|成功|失败)/i;
+/** 结论列字段名模式（实测：Log 页字段名 `Success`，显示名 `Result`） */
+const RESULT_NAME_PATTERN = /(^success$|result|(^|_)fail(ed|ure)?$|^ok$|^passed$|结论|结果|成功|失败)/i;
 
 /** 详细信息列名称模式 */
 const DETAIL_PATTERN = /(detail|message|msg|remark|content|body|error|desc|inner|详情|信息|描述|原因|内容|异常)/i;
 
-/** 名称是否命中模式（字段名或显示名任一命中即可） */
-function matchPattern(field: DataField, pattern: RegExp): boolean {
-  const name = (field.name ?? '').trim();
-  const label = (field.displayName || field.header || '').trim();
-  return pattern.test(name) || pattern.test(label);
+/** 取值：字段名（唯一权威来源，按名匹配） */
+function fieldName(field: DataField): string {
+  return (field.name ?? '').trim();
 }
 
-/** 是否结论列（成功/失败） */
+/** 可读文案：显示名 / 表头（仅用于详情列的辅助匹配） */
+function fieldLabel(field: DataField): string {
+  return (field.displayName || field.header || '').trim();
+}
+
+/**
+ * 是否结论列（成功/失败）。
+ *
+ * 只认布尔列，且**按字段名**匹配：`Success` 的显示名被后端改成 `Result`，
+ * 若按显示名匹配，任何名叫 `Result` 的普通列都会被误判成结论列。
+ * 数值/文本列（如 `ResultCount`）即使名字里带 result 也不算。
+ *
+ * @param field 列表字段元数据
+ * @returns 是否审计结论列
+ */
 export function isAuditResultField(field: DataField): boolean {
-  // 布尔类型且名称相关，或任何名称命中结论模式（后端把 Success 列显示名改成 Result）
   const type = (field.typeName ?? '').trim().toLowerCase();
-  if (type === 'boolean' && matchPattern(field, /(success|result|status|fail|结论|结果|成功|失败)/i)) return true;
-  return matchPattern(field, RESULT_PATTERN) && !matchPattern(field, /(createtime|time|date)/i);
+  if (type !== 'boolean' && type !== 'bool') return false;
+  return RESULT_NAME_PATTERN.test(fieldName(field));
 }
 
-/** 是否详细信息列（给足宽度） */
+/**
+ * 是否详细信息列（给足宽度）。
+ *
+ * @param field 列表字段元数据
+ * @returns 是否详细信息列
+ */
 export function isAuditDetailField(field: DataField): boolean {
-  return matchPattern(field, DETAIL_PATTERN);
+  return DETAIL_PATTERN.test(fieldName(field)) || DETAIL_PATTERN.test(fieldLabel(field));
 }
 
 /**

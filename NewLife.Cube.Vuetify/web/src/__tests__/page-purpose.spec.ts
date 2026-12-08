@@ -26,23 +26,31 @@ async function readSource(relative: string): Promise<string> {
 const field = (patch: Record<string, unknown>): DataField =>
   ({ name: String(patch.name ?? 'F'), ...patch }) as unknown as DataField;
 
-/** 与 LogController 下发的列表字段同形：Success 显示名被改成 Result，Detail 是长文本 */
+/** 与 `GET /api/Admin/Log/meta` 实测一致：Success 显示名被改成 Result；Remark 是详细信息列 */
 const logFields: DataField[] = [
-  field({ name: 'Id', typeName: 'Int32', primaryKey: true }),
-  field({ name: 'CreateTime', typeName: 'DateTime', displayName: '时间' }),
-  field({ name: 'Action', typeName: 'String', displayName: '操作' }),
-  field({ name: 'Success', typeName: 'Boolean', displayName: 'Result', class: 'success' }),
-  field({ name: 'Detail', typeName: 'String', displayName: 'Detail', length: 2000 }),
-  field({ name: 'UserName', typeName: 'String', displayName: '用户' }),
+  field({ name: 'Category', typeName: 'String', displayName: '类别' }),
+  field({ name: 'Action', typeName: 'String', displayName: '操作', minWidth: 120, columnMaxWidth: 220 }),
+  field({ name: 'Remark', typeName: 'String', displayName: '详细信息', minWidth: 320, columnMaxWidth: 640 }),
+  field({ name: 'LinkId', typeName: 'Int64', displayName: '链接' }),
+  field({ name: 'Success', typeName: 'Boolean', displayName: 'Result' }),
+  field({ name: 'UserName', typeName: 'String', displayName: '用户名' }),
+  field({ name: 'TraceId', typeName: 'String', displayName: '追踪', minWidth: 80, columnMaxWidth: 160 }),
+  field({ name: 'CreateTime', typeName: 'DateTime', displayName: '时间', minWidth: 90, columnMaxWidth: 160 }),
 ];
 
 describe('按用途设计页面：日志审计排版（SPA-66r）', () => {
   it('识别结论列与详细信息列', () => {
+    // 结论列按字段名 Success 命中（显示名是 Result，不是判据）
     expect(isAuditResultField(field({ name: 'Success', typeName: 'Boolean', displayName: 'Result' }))).toBe(true);
-    expect(isAuditResultField(field({ name: '操作结果', typeName: 'String' }))).toBe(true);
+    // 真实日志表里只有 Success 是结论列，数值/文本列即使名字沾边也不算
+    expect(logFields.filter(isAuditResultField).map((item) => item.name)).toEqual(['Success']);
+    expect(isAuditResultField(field({ name: 'ResultCount', typeName: 'Int32' }))).toBe(false);
     // 时间列的 status 不算结论列
     expect(isAuditResultField(field({ name: 'StatusTime', typeName: 'DateTime' }))).toBe(false);
-    expect(isAuditDetailField(field({ name: 'Detail' }))).toBe(true);
+    // 名为 Result 的非布尔列不能被误判（显示名不是判据）
+    expect(isAuditResultField(field({ name: 'Result', typeName: 'String' }))).toBe(false);
+
+    expect(isAuditDetailField(field({ name: 'Remark', displayName: '详细信息' }))).toBe(true);
     expect(isAuditDetailField(field({ name: '传递参数' }))).toBe(false);
     expect(isAuditDetailField(field({ name: 'Message', displayName: '消息' }))).toBe(true);
   });
@@ -51,7 +59,7 @@ describe('按用途设计页面：日志审计排版（SPA-66r）', () => {
     expect(isAuditList(logFields)).toBe(true);
     const ordered = auditFieldOrder(logFields).map((item) => item.name);
     expect(ordered[0]).toBe('Success');
-    expect(ordered.slice(1)).toEqual(['Id', 'CreateTime', 'Action', 'Detail', 'UserName']);
+    expect(ordered.slice(1)).toEqual(['Category', 'Action', 'Remark', 'LinkId', 'UserName', 'TraceId', 'CreateTime']);
 
     const crud = [field({ name: 'Name' }), field({ name: 'Enable', typeName: 'Boolean' })];
     expect(isAuditList(crud)).toBe(false);

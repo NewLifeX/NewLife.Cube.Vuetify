@@ -69,7 +69,9 @@ describe('关联表远程检索（SPA-20r）', () => {
       delay: 10,
       request: (config) =>
         new Promise((resolve, reject) => {
-          pending.push({ keyword: String(config.params.q ?? ''), resolve, reject });
+          // 关键字参数名由端点解析（用户/实体都是 key），这里按实际参数取，避免绑死某个名字
+          const keyed = Object.entries(config.params).find(([name, value]) => (name === 'key' || name === 'q') && value !== undefined);
+          pending.push({ keyword: String(keyed?.[1] ?? ''), resolve, reject });
         }),
       selected: () => 9,
       selectedLabel: () => '已选租户',
