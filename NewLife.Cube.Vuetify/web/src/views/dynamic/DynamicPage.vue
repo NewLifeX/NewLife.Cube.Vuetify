@@ -148,10 +148,10 @@
           <v-chip color="primary" variant="tonal" size="small">{{ t('已选择 {count} 项', { count: selectedKeys.length }) }}</v-chip>
           <v-btn size="small" color="error" variant="tonal" prepend-icon="mdi-delete" @click="handleBatchDelete">{{ t('批量删除') }}</v-btn>
           <template v-if="enableField && showEdit">
-            <v-btn size="small" variant="tonal" color="success" prepend-icon="mdi-toggle-switch" :loading="batchBusy" @click="batchSetEnable(true)">
+            <v-btn size="small" variant="tonal" color="success" prepend-icon="mdi-toggle-switch" :loading="batchPending === 'enable'" :disabled="batchPending !== null" @click="batchSetEnable(true)">
               {{ t('批量启用') }}
             </v-btn>
-            <v-btn size="small" variant="tonal" prepend-icon="mdi-toggle-switch-off" :loading="batchBusy" @click="batchSetEnable(false)">
+            <v-btn size="small" variant="tonal" prepend-icon="mdi-toggle-switch-off" :loading="batchPending === 'disable'" :disabled="batchPending !== null" @click="batchSetEnable(false)">
               {{ t('批量停用') }}
             </v-btn>
           </template>
@@ -485,6 +485,7 @@
 <script setup lang="ts">
 import { computed, h, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { VSwitch } from 'vuetify/components';
 import {
   EXPORT_FORMATS,
   getFieldValue,
@@ -525,6 +526,7 @@ import {
 import { buildConfigSubmitData, buildSubmitData, formatFieldErrors, isFieldRequired, isFieldVisible, validateFields } from '@/utils/form';
 import { resolveIconName } from '@/utils/icons';
 import { readRowId } from '@/utils/modelField';
+import { joinKeys, normalizeBool, readKey, resolveEnableField } from '@/utils/enableToggle';
 import { applyColumnPrefs, loadColumnPrefs, saveColumnPrefs, type ColumnPrefs } from '@/utils/prefs';
 import { getPagePreset } from '@newlifex/cube';
 import { getPageRenderer, renderFieldCell } from '@/utils/renderers';
@@ -540,6 +542,23 @@ const userStore = useUserStore();
 const typePath = computed(() => '/' + ((route.params.type as string[]) || []).join('/'));
 /** 列表页头：当前菜单名 + 菜单描述（空描述隐藏） */
 const pageHeader = computed(() => resolveListPageHeader(userStore.menus ?? [], route.path));
+
+/** 页面作用域快照：路径（含路由租户）变化即失效，旧请求的结果不得写入新页面 */
+interface PageScopeSnapshot {
+  path: string;
+}
+
+function captureScope(): PageScopeSnapshot {
+  return { path: route.fullPath };
+}
+
+function isCurrentScope(token: PageScopeSnapshot | null | undefined): boolean {
+  return !!token && token.path === route.fullPath;
+}
+
+function scopeRequestConfig<T extends object>(config: T, _scope?: PageScopeSnapshot | null): T {
+  return config;
+}
 
 // ── 页面状态（PageLogic 驱动） ──
 const state = reactive<PageState>({
@@ -841,10 +860,17 @@ function truncateClass(field: DataField): string {
 }
 
 function cellTitle(field: DataField, record: Record<string, unknown>): string {
+  // 开关单元格不挂悬浮提示：提示层会挡住点击
+  if (isEnableCell(field)) return '';
   const raw = rawFieldValue(record, field);
   const text = formatFieldValue(field, raw);
   const limit = Number(field.maxWidth ?? 0);
   return limit > 0 && text.length > limit ? text : field.title || '';
+}
+
+/** 是否为行内启用/停用开关列（只有布尔 `Enable` 列渲染开关） */
+function isEnableCell(field: DataField): boolean {
+  return !!enableField.value && field.name === enableField.value.name;
 }
 
 /** 行级底色：字段 class 以 bg-/row- 开头时提升为行样式 */
@@ -928,8 +954,26 @@ function cellRender(field: DataField, record: Record<string, unknown>, full = fa
       ? h('pre', { class: 'cell-json' }, formatJsonText(value))
       : h('span', { class: 'cell-json-preview' }, jsonPreview(value, 80));
   }
+  // 启用/停用字段：只有布尔 `Enable` 列渲染为开关，其它布尔列保持原文本展示
+  if (!full && isEnableCell(field)) return renderEnableSwitch(field, record);
   const text = formatFieldValue(field, value);
   return h('span', text);
+}
+
+/** 行内启用/停用开关：页面只读或无修改权限时禁用，不用当前值反向覆盖服务端 */
+function renderEnableSwitch(field: DataField, record: Record<string, unknown>) {
+  const key = String(readKey(record, state.pkField) ?? '');
+  const enabled = normalizeBool(rawFieldValue(record, field));
+  return h(VSwitch, {
+    modelValue: enabled,
+    density: 'compact',
+    hideDetails: true,
+    color: 'primary',
+    disabled: !inlineEnableEditable.value || !key || togglingKeys.value.has(key),
+    class: 'cell-switch',
+    onClick: (event: Event) => event.stopPropagation(),
+    'onUpdate:modelValue': (next: unknown) => void toggleRowEnable(record, field, normalizeBool(next)),
+  });
 }
 
 // ── 数据加载 ──
@@ -1268,29 +1312,88 @@ const softDeleteField = computed(() =>
   allListFields.value.find((field) => ['deleted', 'isdeleted'].includes((field.name ?? '').toLowerCase()))?.name,
 );
 
-// ── 批量启用/停用（C-10）：只有存在布尔启停字段时出现 ──
+// ── 启用/停用（C-10）：行内开关与批量启停只在存在布尔 `Enable` 字段时出现 ──
 const batchBusy = ref(false);
-const enableField = computed(() =>
-  allListFields.value.find(
-    (field) => ['enable', 'enabled', 'active'].includes((field.name ?? '').toLowerCase()) && (field.typeName ?? '').toLowerCase() === 'boolean',
-  ),
-);
+/** 批量启停进行中为 'enable'/'disable'：只让当前按钮保持 loading，另一个禁用防重复提交 */
+const batchPending = ref<'enable' | 'disable' | null>(null);
+const enableField = computed(() => resolveEnableField(allListFields.value));
 
-async function batchSetEnable(value: boolean) {
+/** 行内开关是否可点：页面可写（非只读且有修改权限）且该行有主键 */
+const inlineEnableEditable = computed(() => canEdit.value);
+/** 正在提交的行主键：只禁用被点的那一行，其它行的开关不受影响 */
+const togglingKeys = ref<Set<string>>(new Set());
+
+/** 批量启停：POST {type}/enableSelect|disableSelect，主键以逗号串放在 keys */
+function batchSetEnable(value: boolean) {
   const field = enableField.value;
-  if (!field || !selectedKeys.value.length) return;
+  if (!field || !selectedKeys.value.length || batchPending.value) return;
+  const keys = joinKeys(selectedKeys.value);
+  if (!keys) return;
+  const label = value ? t('批量启用') : t('批量停用');
+  askConfirm(
+    label,
+    t('将{action}选中的 {count} 项，确认继续？', { action: label, count: selectedKeys.value.length }),
+    () => doBatchSetEnable(value, keys),
+  );
+}
+
+async function doBatchSetEnable(value: boolean, keys: string) {
+  const token = captureScope();
+  const path = typePath.value;
+  batchPending.value = value ? 'enable' : 'disable';
   batchBusy.value = true;
   try {
-    // 复用实体 PUT：条数=选中数，逐条提交，失败项汇总提示
-    const results = await Promise.allSettled(
-      selectedKeys.value.map((id) => logic.update_(typePath.value, { [field.name]: value, id })),
+    const res = await cubeApi.client.request<{ message?: string }>(
+      scopeRequestConfig(
+        { url: `${path}/${value ? 'enableSelect' : 'disableSelect'}`, method: 'POST', data: { keys, reason: '' } },
+        token,
+      ),
     );
-    const failed = results.filter((item) => item.status === 'rejected').length;
-    if (failed) toast.warning(t('操作失败') + ` (${failed}/${results.length})`);
-    else toast.success(t('操作成功'));
+    if (!isCurrentScope(token)) return;
+    // 后端 message 含实际改动条数，优先展示；兼容信封被 axios 包一层的情况
+    const body = (res as { message?: string; data?: { message?: string } } | undefined) ?? {};
+    toast.success(String(body.message ?? body.data?.message ?? '').trim() || t('批量设置成功'));
+    selectedKeys.value = [];
     await loadData();
   } finally {
-    batchBusy.value = false;
+    // 失败由确认框统一的 catch 提示（err.message 已含后端拒绝原因），这里只收尾状态
+    if (isCurrentScope(token)) {
+      batchBusy.value = false;
+      batchPending.value = null;
+    }
+  }
+}
+
+/** 行内启用/停用：只 PUT 主键 + Enable（后端 Update 为部分更新，其余字段保持原值） */
+async function toggleRowEnable(row: Record<string, unknown>, field: DataField, next: boolean) {
+  const key = readKey(row, state.pkField);
+  const keyText = String(key ?? '');
+  if (keyText === '' || togglingKeys.value.has(keyText)) return;
+  const token = captureScope();
+  const path = typePath.value;
+  togglingKeys.value = new Set(togglingKeys.value).add(keyText);
+  try {
+    // 路径带主键，请求体同时回传主键字段，与 E2E 约定的 { Id, Enable } 一致
+    await cubeApi.client.request(
+      scopeRequestConfig(
+        {
+          url: `${path}/${encodeURIComponent(keyText)}`,
+          method: 'put',
+          data: { [state.pkField]: key, [field.name]: next },
+        },
+        token,
+      ),
+    );
+    if (!isCurrentScope(token)) return;
+    await loadData();
+  } catch (ex) {
+    if (!isCurrentScope(token)) return;
+    // 失败时开关回落到列表原值
+    toast.error(ex instanceof Error ? ex.message : t('操作失败'));
+  } finally {
+    const rest = new Set(togglingKeys.value);
+    rest.delete(keyText);
+    togglingKeys.value = rest;
   }
 }
 
@@ -1987,6 +2090,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+/* 行内启用/停用开关：紧凑显示，不抢占列宽 */
+.cell-switch {
+  flex: 0 0 auto;
+  margin: -8px 0;
 }
 .cell-json {
   max-height: 320px;
