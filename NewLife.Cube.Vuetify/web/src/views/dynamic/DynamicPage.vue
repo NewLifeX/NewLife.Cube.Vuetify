@@ -497,7 +497,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { VSwitch } from 'vuetify/components';
 import {
@@ -547,8 +547,9 @@ import { getPageRenderer, renderFieldCell } from '@/utils/renderers';
 import { buildSearchParams } from '@/utils/search';
 import { CHINA_MAP_NAME, loadChinaGeoJson } from '@/utils/chinaMap';
 import { chartsNeedMap, prepareChartOption, type ChartOption } from '@/utils/listChart';
+import { createChartRenderer, type ChartInstanceLike } from '@/utils/chartRender';
 import { buildQueryDefaults } from '@/utils/queryDefaults';
-import { cellClampStyle, resolveColumnWidthRange, shouldClampColumn } from '@/utils/columnWidth';
+import { cellClampStyle, resolveFixedColumnWidth, shouldClampColumn, usesFluidColumn } from '@/utils/columnWidth';
 import { auditColumnWidth, auditFieldOrder, isAuditList } from '@/utils/pagePurpose';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { downloadImportErrorCsv, readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
@@ -709,8 +710,44 @@ const chartAvailable = ref(false);
 const chartLoading = ref(false);
 /** 地图注册状态：charts 里出现 map 系列时才加载离线 GeoJSON */
 let chartMapReady = false;
-const chartInstances = ref<any[]>([]);
+
+/** 取第 idx 张图的 ECharts option（兼容后端直接给 option 或再包一层 `{ option }`） */
+function chartOptionAt(idx: number): ChartOption | null {
+  const item = chartList.value[idx] as { option?: ChartOption } | ChartOption | undefined;
+  const option = (item as { option?: ChartOption } | null | undefined)?.option ?? (item as ChartOption | null | undefined);
+  if (!option || typeof option !== 'object') return null;
+  // 地图还没注册时先不画这张（否则 ECharts 按未注册地图渲染空白），就绪后由 updateOptions 补画
+  if (chartsNeedMap([option]) && !chartMapReady) return null;
+  // 地图 option 渲染前归一：省份简称对齐 GeoJSON，补 geo 让经纬度散点有坐标系可落点
+  return prepareChartOption(option);
+}
+
+/**
+ * 渲染协调器（`utils/chartRender.ts`）——按索引管理实例。
+ *
+ * 地图就绪只调用 `updateOptions()`（逐索引重写 option，不释放实例），
+ * 同页的柱状图/饼图不会被清空（SPA-30r 曾经的空图缺陷）。
+ */
+const chartRenderer = createChartRenderer({
+  optionAt: (idx) => chartOptionAt(idx),
+  // echarts.init 返回带 setOption/resize/dispose 的实例，正好满足 ChartInstanceLike
+  init: (el) => markRaw(echarts.init(el)) as unknown as ChartInstanceLike,
+});
+
+/** 待渲染容器：模板会在同一轮连续回调多个索引，合并成一次 flush */
+const chartPending = new Map<number, HTMLElement>();
 let chartTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setChartRef(el: HTMLElement | null, idx: number) {
+  if (!el) return;
+  chartPending.set(idx, el);
+  if (chartTimer) clearTimeout(chartTimer);
+  chartTimer = setTimeout(() => {
+    chartTimer = null;
+    for (const [index, element] of chartPending) chartRenderer.mount(index, element);
+    chartPending.clear();
+  }, 0);
+}
 
 // ── 权限 / 工具栏可见性 ──
 const isReadOnly = computed(() => state.pageSetting?.isReadOnly === true);
@@ -830,17 +867,19 @@ const headers = computed(() => {
 });
 
 /**
- * 列宽：声明了区间的列交给 CSS 自适应，其余沿用共享包的列宽规范。
+ * 列宽：声明区间的列交给表格自适应（不设定宽），其余沿用共享包的列宽规范。
  *
- * `minmax()` 不是合法列宽，Vuetify 会把整张表退回 auto 布局；这里对声明区间的列不定宽，
- * 由单元格的 maxWidth（{@link cellClamp}）夹住上限、内容决定下限，未声明的列仍按原规范定宽。
+ * 不用 `minmax()`：它不是合法的列宽值，Vuetify 会让整表退回 fixed 布局、列被压扁丢下限。
+ * 区间由单元格的 min-width/max-width 落实（见 {@link cellClamp}）。
  *
  * @param field 列表字段元数据
  * @returns 列宽；undefined 表示自适应
  */
 function resolveDeclaredColumnWidth(field: DataField): number | string | undefined {
-  if (resolveColumnWidthRange(field)) return undefined;
-  // 审计页的详细信息列没有声明区间时，同样交给内容自适应（单元格限制上限）
+  if (usesFluidColumn(field)) return undefined;
+  const fixed = resolveFixedColumnWidth(field);
+  if (fixed !== undefined) return fixed;
+  // 审计页的详细信息列没有声明区间时，同样交给内容自适应（单元格限制上下限）
   if (auditColumnWidth(field, auditMode.value)) return undefined;
   return resolveColumnWidth(field);
 }
@@ -1114,12 +1153,17 @@ async function loadChartData() {
     const charts = normalizeChartList(await logic.loadChart(typePath.value));
     chartList.value = charts;
     chartAvailable.value = charts.length > 0;
+    // 地图就绪后只重算 option（updateOptions 内部按索引重写，不释放实例）
     if (charts.length && chartsNeedMap(charts as ChartOption[])) await ensureChartMap();
   } catch {
     chartList.value = [];
     chartAvailable.value = false;
   } finally {
     chartLoading.value = false;
+    // 图表视图已打开时，数据/地图就绪后立即补画（模板回调可能早于数据到达）
+    if (viewMode.value === 'chart') {
+      void nextTick(() => chartRenderer.updateOptions());
+    }
   }
 }
 
@@ -1130,6 +1174,8 @@ async function ensureChartMap(): Promise<void> {
     const geo = await loadChinaGeoJson();
     echarts.registerMap(CHINA_MAP_NAME, geo as Parameters<typeof echarts.registerMap>[1]);
     chartMapReady = true;
+    // 关键：只逐索引重写 option。绝不能 dispose 全部实例再只重建地图——那会清空同页的柱状/饼图
+    chartRenderer.updateOptions();
   } catch {
     chartMapReady = false;
   }
@@ -1229,31 +1275,19 @@ function refresh() {
 
 function toggleView() {
   viewMode.value = toggleListView(viewMode.value);
+  // 切到图表视图后本帧容器才出现：下一帧重算一次 option，补画已存在的实例
+  if (viewMode.value === 'chart') {
+    void nextTick(() => chartRenderer.updateOptions());
+  }
 }
 
 watch(viewMode, (mode) => {
   if (!shouldDisposeCharts(mode)) return;
-  for (const instance of chartInstances.value) instance?.dispose();
-  chartInstances.value = [];
+  chartRenderer.disposeAll();
 });
 
-function setChartRef(el: HTMLElement | null, idx: number) {
-  if (!el) return;
-  if (chartTimer) clearTimeout(chartTimer);
-  chartTimer = setTimeout(() => {
-    if (chartInstances.value[idx]) chartInstances.value[idx].dispose();
-    const instance = markRaw(echarts.init(el));
-    const item = chartList.value[idx] as { option?: ChartOption } | ChartOption | undefined;
-    const option = (item as { option?: ChartOption })?.option ?? (item as ChartOption | undefined) ?? {};
-    // 地图 option 渲染前归一：省份简称对齐 GeoJSON，补 geo 让经纬度散点有坐标系可落点
-    instance.setOption(prepareChartOption(option) as any);
-    chartInstances.value[idx] = instance;
-    chartTimer = null;
-  }, 0);
-}
-
 function onChartResize() {
-  for (const instance of chartInstances.value) instance?.resize();
+  chartRenderer.resizeAll();
 }
 
 // ── 新增 / 编辑 ──
@@ -1903,7 +1937,8 @@ onBeforeUnmount(() => {
   resetAiPageContext();
   window.removeEventListener('resize', onChartResize);
   if (chartTimer) clearTimeout(chartTimer);
-  for (const instance of chartInstances.value) instance?.dispose();
+  chartPending.clear();
+  chartRenderer.disposeAll();
 });
 </script>
 
@@ -2065,9 +2100,10 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   vertical-align: bottom;
 }
-/* SPA-21s：声明列宽区间的列，内容短时按区间下限撑开（上限由单元格 maxWidth 内联样式夹住） */
+/* SPA-21s：声明列宽区间的列，下限与上限都由单元格内联样式给出（min-width/max-width），
+   这里只保证内容参与布局，不写死像素 */
 .cell-content[style*='max-width'] {
-  min-width: 6rem;
+  display: inline-block;
 }
 .cell-num {
   justify-content: flex-end;
