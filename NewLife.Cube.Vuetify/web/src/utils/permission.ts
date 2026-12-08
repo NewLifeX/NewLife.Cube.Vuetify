@@ -17,8 +17,47 @@ export interface PermissionNode {
   children?: PermissionNode[];
 }
 
+/**
+ * 权限树响应（SPA-49r）。
+ *
+ * `restricted=true` 表示当前操作者是受限角色（租户管理员）：只能改动自己拥有的权限位，
+ * 其余位只读，界面需给出说明。
+ */
+export interface PermissionTreeResult {
+  /** 菜单树 */
+  tree: PermissionNode[];
+  /** 是否受限（只能授予自己拥有的权限） */
+  restricted: boolean;
+  /** 受限时可授予的权限位（未下发时回退 {@link PermissionFlags.OWNED_MASK}） */
+  grantedFlags: number;
+}
+
 /** 全部权限位（PermissionFlags.All = 0xFFFFFFFF） */
 export const PERMISSION_ALL = 0xffffffff;
+
+/** 无符号 32 位语义：位运算结果为负数时还原成 UInt32（后端 All = 4294967295） */
+function toUInt32(value: number): number {
+  return value >>> 0;
+}
+
+/**
+ * 受限角色（租户管理员）能授予的权限位掩码。
+ *
+ * 与后端 `PermissionFlags.Owned` 同值（除「全部权限」以外的全部位）。
+ */
+export const PERMISSION_OWNED_MASK = 0x0fffffff;
+
+/** 权限树响应解析结果 */
+export function parsePermissionTree(body: unknown): PermissionTreeResult {
+  const data = (body as { data?: unknown } | null | undefined)?.data ?? body;
+  const record = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const treeRaw = record.tree ?? record.Tree;
+  const tree = Array.isArray(treeRaw) ? (treeRaw as PermissionNode[]) : [];
+  const restricted = record.restricted === true || record.Restricted === true;
+  const flagsRaw = Number(record.grantedFlags ?? record.GrantedFlags ?? 0);
+  const grantedFlags = Number.isFinite(flagsRaw) && flagsRaw > 0 ? flagsRaw >>> 0 : PERMISSION_OWNED_MASK;
+  return { tree, restricted, grantedFlags };
+}
 
 /** 快捷授权模式 */
 export type QuickMode = 'readonly' | 'all' | 'none';
@@ -60,21 +99,75 @@ export function collectSubtreeIds(nodes: PermissionNode[], id: number): number[]
  * @param nodes 权限树
  * @param id 目标菜单编号
  * @param mode 模式：readonly=仅查看(1)、all=全部权限位、none=无权限
+ * @param mask 可授予位掩码（受限角色只能授予自己拥有的位）；缺省为全部位
  * @returns 菜单 id → 权限位；none 返回空对象（调用方删除即可）
  */
 export function buildQuickGranted(
   nodes: PermissionNode[],
   id: number,
   mode: QuickMode,
+  mask: number = PERMISSION_ALL,
 ): Record<number, number> {
   const ids = collectSubtreeIds(nodes, id);
   const out: Record<number, number> = {};
+  const allowed = mode === 'all' ? toUInt32(PERMISSION_ALL & mask) : 0;
   for (const menuId of ids) {
     if (mode === 'readonly') out[menuId] = 1;
-    else if (mode === 'all') out[menuId] = PERMISSION_ALL;
+    else if (mode === 'all') out[menuId] = allowed;
   }
   return out;
 }
+
+/**
+ * 全局批量授权：整棵树一次性「全部权限」「只读权限」「清空权限」（SPA-49r）。
+ *
+ * 与逐菜单快捷操作的区别：这里是工具栏上的整菜单批量操作，作用于所有菜单；
+ * 受限模式下「全部权限」只给 `mask` 内的位（自己拥有的权限），查看位永远可给。
+ *
+ * @param nodes 权限树
+ * @param mode 模式
+ * @param options 选项
+ * @returns 新的授权映射（none 返回空对象）
+ */
+export function buildBulkGranted(
+  nodes: PermissionNode[],
+  mode: QuickMode,
+  options: { restricted?: boolean; mask?: number } = {},
+): Record<number, number> {
+  const restricted = options.restricted === true;
+  const mask = options.mask ?? PERMISSION_OWNED_MASK;
+  if (mode === 'none') return {};
+
+  const out: Record<number, number> = {};
+  const walk = (list: PermissionNode[]) => {
+    for (const node of list) {
+      // 叶子菜单才有权限位；分组节点即使被写入也不影响展示，保持干净
+      if (!node.children?.length) {
+        if (mode === 'readonly') out[node.id] = 1;
+        else out[node.id] = restricted ? toUInt32(PERMISSION_ALL & mask) : PERMISSION_ALL;
+      }
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+/**
+ * 权限位是否可编辑：受限角色只能改动自己拥有的位。
+ *
+ * 分组节点（无权限位）不参与判断。
+ *
+ * @param flag 权限位
+ * @param restricted 是否受限
+ * @param mask 可授予位掩码
+ * @returns 可编辑返回 true
+ */
+export function isFlagEditable(flag: number, restricted = false, mask = PERMISSION_OWNED_MASK): boolean {
+  if (!restricted) return true;
+  return ((flag | 0) & mask) === flag;
+}
+
 
 /**
  * 切换单个权限位。

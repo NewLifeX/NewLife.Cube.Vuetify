@@ -64,13 +64,17 @@
         <!-- 图表视图 -->
         <v-card v-if="viewMode === 'chart'" class="mb-4">
           <v-card-text>
-            <div v-if="chartList.length">
+            <div v-if="chartList.length && !chartLoading">
               <div
                 v-for="(_, idx) in chartList"
                 :key="idx"
                 :ref="(el: any) => setChartRef(el as HTMLElement, idx)"
                 class="chart-item"
               />
+            </div>
+            <div v-else-if="chartLoading" class="chart-loading">
+              <v-progress-circular indeterminate color="primary" />
+              <span>{{ t('图表加载中…') }}</span>
             </div>
             <v-empty-state v-else icon="mdi-chart-box-outline" :title="t('暂无图表')" />
           </v-card-text>
@@ -102,7 +106,12 @@
               <span class="d-none d-sm-inline">{{ t('删除全部') }}</span>
             </v-btn>
             <v-btn variant="outlined" prepend-icon="mdi-refresh" @click="refresh">{{ t('刷新') }}</v-btn>
-            <v-btn variant="outlined" @click="toggleView">{{ viewMode === 'table' ? t('图表') : t('表格') }}</v-btn>
+            <v-btn v-if="chartAvailable" variant="outlined" prepend-icon="mdi-chart-box-outline" @click="toggleView">
+              {{ viewMode === 'table' ? t('图表') : t('表格') }}
+            </v-btn>
+            <v-chip v-if="auditMode" size="small" variant="tonal" prepend-icon="mdi-clipboard-text-clock-outline">
+              {{ t('审计视图') }}
+            </v-chip>
             <ColumnSetting
               v-if="allListFields.length"
               v-model="columnPrefs"
@@ -197,7 +206,12 @@
                 :title="t('展开/收起')"
                 @click.stop="toggleExpand(item)"
               />
-              <span class="cell-content" :class="truncateClass(field)" :title="cellTitle(field, item)">
+              <span
+                class="cell-content"
+                :class="truncateClass(field)"
+                :style="cellClamp(field)"
+                :title="cellTitle(field, item)"
+              >
                 <CellValue :value="cellRender(field, item)" />
               </span>
             </div>
@@ -221,7 +235,7 @@
             <!-- 统计行（C-11）：与列同序，数值列右对齐并沿用列格式化 -->            <div v-if="showFooter && statData" class="stat-row">
               <span class="stat-title">{{ t('合计') }}</span>
               <span
-                v-for="(field, index) in displayFields"
+                v-for="(field, index) in orderedDisplayFields"
                 :key="field.name"
                 class="stat-item"
                 :class="{ 'stat-item--num': isNumericField(field), 'stat-item--first': index === 0 }"
@@ -531,6 +545,11 @@ import { applyColumnPrefs, loadColumnPrefs, saveColumnPrefs, type ColumnPrefs } 
 import { getPagePreset } from '@newlifex/cube';
 import { getPageRenderer, renderFieldCell } from '@/utils/renderers';
 import { buildSearchParams } from '@/utils/search';
+import { CHINA_MAP_NAME, loadChinaGeoJson } from '@/utils/chinaMap';
+import { chartsNeedMap, prepareChartOption, type ChartOption } from '@/utils/listChart';
+import { buildQueryDefaults } from '@/utils/queryDefaults';
+import { cellClampStyle, resolveColumnWidthRange, shouldClampColumn } from '@/utils/columnWidth';
+import { auditColumnWidth, auditFieldOrder, isAuditList } from '@/utils/pagePurpose';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { downloadImportErrorCsv, readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
 import { toast } from '@/utils/toast';
@@ -683,8 +702,13 @@ const detailFields = computed<DataField[]>(() => {
 });
 const detailGroups = computed(() => groupByCategory(detailFields.value));
 
-// ── 图表 ──
+// ── 图表（SPA-30r）：挂载时探测 /charts，无数据不显示入口 ──
 const chartList = ref<unknown[]>([]);
+/** 本页确实有图表数据时才显示入口，避免每个列表多一个空按钮 */
+const chartAvailable = ref(false);
+const chartLoading = ref(false);
+/** 地图注册状态：charts 里出现 map 系列时才加载离线 GeoJSON */
+let chartMapReady = false;
 const chartInstances = ref<any[]>([]);
 let chartTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -763,6 +787,14 @@ function installColumnPrefs() {
 
 const displayFields = computed(() => applyColumnPrefs(allListFields.value, columnPrefs.value).filter((field) => field.visible !== false));
 
+/**
+ * 审计排版（SPA-66r）：结论列前移。
+ *
+ * 只看列本身（不写死实体名），命中结论列就按审计场景排：先看成功/失败，再看详细信息。
+ */
+const auditMode = computed(() => isAuditList(displayFields.value));
+const orderedDisplayFields = computed(() => auditFieldOrder(displayFields.value));
+
 function onColumnPrefsChange(prefs: ColumnPrefs) {
   columnPrefs.value = prefs;
   saveColumnPrefs(columnPrefsPath(), prefs);
@@ -777,11 +809,13 @@ function vuetifyAlign(align: 'left' | 'center' | 'right'): 'start' | 'center' | 
 }
 
 const headers = computed(() => {
-  const cols = displayFields.value.map((field) => ({
+  const cols = orderedDisplayFields.value.map((field) => ({
     title: field.header || field.displayName || field.name,
     key: field.name,
     sortable: !treeField.value,
-    width: resolveColumnWidth(field),
+    // SPA-21s：声明了 minWidth/columnMaxWidth 的列交给内容自适应，未声明的保持原有列宽规范
+    // SPA-66r：审计页的详细信息列给足宽度
+    width: resolveDeclaredColumnWidth(field),
     align: vuetifyAlign(resolveColumnAlign(field)),
     nowrap: true,
     // 固定列（C-04）：Vuetify 用 start/end 表达左右固定
@@ -794,6 +828,30 @@ const headers = computed(() => {
   cols.push({ title: t('操作'), key: 'actions', sortable: false, width: 200, align: 'end', nowrap: true } as any);
   return cols;
 });
+
+/**
+ * 列宽：声明了区间的列交给 CSS 自适应，其余沿用共享包的列宽规范。
+ *
+ * `minmax()` 不是合法列宽，Vuetify 会把整张表退回 auto 布局；这里对声明区间的列不定宽，
+ * 由单元格的 maxWidth（{@link cellClamp}）夹住上限、内容决定下限，未声明的列仍按原规范定宽。
+ *
+ * @param field 列表字段元数据
+ * @returns 列宽；undefined 表示自适应
+ */
+function resolveDeclaredColumnWidth(field: DataField): number | string | undefined {
+  if (resolveColumnWidthRange(field)) return undefined;
+  // 审计页的详细信息列没有声明区间时，同样交给内容自适应（单元格限制上限）
+  if (auditColumnWidth(field, auditMode.value)) return undefined;
+  return resolveColumnWidth(field);
+}
+
+/** 单元格截断样式：声明上限的列限制最大宽度并省略，悬浮看全文（SPA-21s） */
+function cellClamp(field: DataField): Record<string, string> {
+  const style = cellClampStyle(field);
+  if (Object.keys(style).length) return style;
+  const audit = auditColumnWidth(field, auditMode.value);
+  return audit ? { maxWidth: `${audit.max}px` } : {};
+}
 
 const tableItems = computed(() =>
   (state.tableData ?? []).map((row: Record<string, unknown>) => {
@@ -830,7 +888,8 @@ const totalPages = computed(() => Math.ceil(pagination.total / pagination.pageSi
 const statData = computed(() => state.statData);
 
 function isFirstDisplayField(field: DataField): boolean {
-  return displayFields.value.length > 0 && displayFields.value[0].name === field.name;
+  // 审计页的结论列会被提到最前，缩进与树形展开按钮要跟着实际第一列走
+  return orderedDisplayFields.value.length > 0 && orderedDisplayFields.value[0].name === field.name;
 }
 
 /** 数值/金额/百分比列：统计行与内容右对齐 */
@@ -854,9 +913,9 @@ function cellClass(field: DataField, record: Record<string, unknown>): string {
   return classes.filter(Boolean).join(' ');
 }
 
-/** 超长文本按 maxWidth 截断并悬浮完整值（C-03） */
+/** 超长文本按 maxWidth 截断并悬浮完整值（C-03）；声明列宽上限的列同样省略（SPA-21s） */
 function truncateClass(field: DataField): string {
-  return Number(field.maxWidth ?? 0) > 0 ? 'cell-truncate' : '';
+  return Number(field.maxWidth ?? 0) > 0 || shouldClampColumn(field) ? 'cell-truncate' : '';
 }
 
 function cellTitle(field: DataField, record: Record<string, unknown>): string {
@@ -864,8 +923,9 @@ function cellTitle(field: DataField, record: Record<string, unknown>): string {
   if (isEnableCell(field)) return '';
   const raw = rawFieldValue(record, field);
   const text = formatFieldValue(field, raw);
-  const limit = Number(field.maxWidth ?? 0);
-  return limit > 0 && text.length > limit ? text : field.title || '';
+  // 声明列宽上限的列一律给出全文，凭截断后的内容猜不出完整值
+  if (Number(field.maxWidth ?? 0) > 0 || shouldClampColumn(field)) return text || field.title || '';
+  return field.title || '';
 }
 
 /** 是否为行内启用/停用开关列（只有布尔 `Enable` 列渲染开关） */
@@ -1049,10 +1109,29 @@ async function loadData() {
 }
 
 async function loadChartData() {
+  chartLoading.value = true;
   try {
-    chartList.value = normalizeChartList(await logic.loadChart(typePath.value));
+    const charts = normalizeChartList(await logic.loadChart(typePath.value));
+    chartList.value = charts;
+    chartAvailable.value = charts.length > 0;
+    if (charts.length && chartsNeedMap(charts as ChartOption[])) await ensureChartMap();
   } catch {
     chartList.value = [];
+    chartAvailable.value = false;
+  } finally {
+    chartLoading.value = false;
+  }
+}
+
+/** 注册离线中国地图：GeoJSON 随包发布，不引用任何在线地图服务 */
+async function ensureChartMap(): Promise<void> {
+  if (chartMapReady) return;
+  try {
+    const geo = await loadChinaGeoJson();
+    echarts.registerMap(CHINA_MAP_NAME, geo as Parameters<typeof echarts.registerMap>[1]);
+    chartMapReady = true;
+  } catch {
+    chartMapReady = false;
   }
 }
 
@@ -1164,8 +1243,10 @@ function setChartRef(el: HTMLElement | null, idx: number) {
   chartTimer = setTimeout(() => {
     if (chartInstances.value[idx]) chartInstances.value[idx].dispose();
     const instance = markRaw(echarts.init(el));
-    const option = chartList.value[idx] as { option?: unknown } | undefined;
-    instance.setOption((option?.option ?? option ?? {}) as any);
+    const item = chartList.value[idx] as { option?: ChartOption } | ChartOption | undefined;
+    const option = (item as { option?: ChartOption })?.option ?? (item as ChartOption | undefined) ?? {};
+    // 地图 option 渲染前归一：省份简称对齐 GeoJSON，补 geo 让经纬度散点有坐标系可落点
+    instance.setOption(prepareChartOption(option) as any);
     chartInstances.value[idx] = instance;
     chartTimer = null;
   }, 0);
@@ -1204,9 +1285,24 @@ function formatDateTimeValue(value: unknown, withTime: boolean): string {
 function openAdd() {
   isEdit.value = false;
   clearForm();
+  // SPA-63r：新增表单按查询参数预填（如从租户列表带 tenantId 进入租户关系新增）
+  applyAddQueryDefaults();
   formVisible.value = true;
   snapshotForm();
   setAiPageContext({ page: 'form', mode: 'add', id: 0, query: currentQuery() });
+}
+
+/**
+ * 新增表单查询参数预填：只取当前表单真实存在的字段，编辑表单不参与。
+ *
+ * 预填值必须在拍快照之前写入，否则会被当成用户修改。
+ */
+function applyAddQueryDefaults() {
+  const patch = buildQueryDefaults(
+    formFields.value.map((field) => formKeyOf(field, formData)),
+    route.query as Record<string, unknown>,
+  );
+  for (const [key, value] of Object.entries(patch)) formData[key] = value;
 }
 
 function openEdit(row: Record<string, unknown>) {
@@ -1861,6 +1957,14 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 400px;
 }
+.chart-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cube-sp-2);
+  min-height: 200px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
 .stat-row {
   padding: 8px 16px;
   background: rgba(var(--v-theme-on-surface), 0.04);
@@ -1961,6 +2065,10 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   vertical-align: bottom;
 }
+/* SPA-21s：声明列宽区间的列，内容短时按区间下限撑开（上限由单元格 maxWidth 内联样式夹住） */
+.cell-content[style*='max-width'] {
+  min-width: 6rem;
+}
 .cell-num {
   justify-content: flex-end;
   font-variant-numeric: tabular-nums;
@@ -2057,10 +2165,25 @@ onBeforeUnmount(() => {
   min-height: 32px;
   gap: 4px;
 }
-/* 长文本（如带参数的网址）截断显示，避免整张表格被单列撑破 */
+/* 长文本（如带参数的网址）截断显示，避免整张表格被单列撑破；
+   声明了列宽区间的列（内联 maxWidth）以自己的上限为准（SPA-21s） */
 .cell-wrap > :deep(a),
 .cell-wrap > :deep(span) {
   max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-wrap > .cell-content[style*='max-width'],
+.cell-wrap > .cell-content.cell-truncate {
+  max-width: unset;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+/* 省略展示由 .cell-truncate 自己负责（上限来自内联 maxWidth） */
+.cell-wrap > .cell-content.cell-truncate.cell-truncate {
+  display: inline-block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

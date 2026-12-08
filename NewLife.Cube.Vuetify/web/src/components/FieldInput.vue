@@ -13,6 +13,18 @@
     <div v-if="isMappedUserClearBlocked" class="text-body-small text-error mt-1" role="alert">{{ mappedUserClearError }}</div>
   </div>
 
+  <!-- 其它关联表（mapProvider，非用户）：远程模糊选择，提交关联键（SPA-20r） -->
+  <div v-else-if="isMapSelectWidget" class="field-map" :data-map-select="field.name">
+    <MapSelect
+      :field="field"
+      :label="label"
+      :value="value"
+      :initial-label="initialLabel"
+      :disabled="disabled"
+      @update:value="(v: any) => emit('update:value', v ?? null)"
+    />
+  </div>
+
   <!-- 地区级联（ItemType=area/area1~4）：按层级渲染多级下拉，提交最后一级编号 -->
   <div v-else-if="wt === 'area'" class="field-area">
     <v-select
@@ -93,6 +105,15 @@
     hide-details
     :disabled="disabled"
     @update:model-value="(v: any) => emit('update:value', v === '' || v == null ? '' : Number(v))"
+  />
+
+  <!-- Cron 表达式（SPA-34r，itemType=cron）：六段输入 + 模板 + 人话预览，不用纯文本框 -->
+  <CronEditor
+    v-else-if="isCronWidget"
+    :model-value="(value as string) ?? ''"
+    :field-name="field.name"
+    :disabled="disabled"
+    @update:model-value="(v: string) => emit('update:value', v)"
   />
 
   <v-text-field
@@ -250,10 +271,13 @@ import {
   timeSpanUnitOfDescription,
 } from '@newlifex/cube';
 import cubeApi from '@/api';
+import CronEditor from '@/components/CronEditor.vue';
+import MapSelect from '@/components/MapSelect.vue';
 import UserSearchSelect from '@/components/UserSearchSelect.vue';
 import { isExplicitUserValueClear, mappedUserClearMessage } from '@/utils/form';
 import { iconOptions, resolveIconName } from '@/utils/icons';
 import { isMappedUserField, isUserField } from '@/utils/search';
+import { readMapProvider } from '@/utils/searchControl';
 import { isReadonlyUserField, resolveUserDisplay } from '@/utils/userSearch';
 import { createLovLoader, optionsFromDataSource, type LovOption } from '@/utils/lov';
 import { sanitizeHtml, sanitizeMarkdownHtml } from '@/utils/sanitize';
@@ -286,6 +310,12 @@ const label = computed(() => props.field.displayName || props.field.name);
 
 /** 大基数用户字段（itemType=user，含 Map 虚拟关联）：远程模糊选择，提交用户编号 */
 const isUserWidget = computed(() => isUserField(props.field));
+/** Cron 表达式字段（itemType=cron）：六段编辑器，不用纯文本框 */
+const isCronWidget = computed(() => (props.field.itemType ?? '').trim().toLowerCase() === 'cron');
+/** 其它关联表映射（mapProvider，非用户）：远程模糊选择，提交关联键 */
+const isMapSelectWidget = computed(
+  () => !isUserWidget.value && !isCronWidget.value && !!readMapProvider(props.field),
+);
 /** 只读用户字段不渲染可编辑选择器；Map 映射字段按关联键编辑，显示属性 readOnly 不阻止 */
 const isUserReadonly = computed(() => isReadonlyUserField(props.field, !!props.disabled));
 /** 映射用户字段被实际清空：仅用户操作触发，初始 null 未触碰不报错 */

@@ -4,16 +4,25 @@
       <v-form @submit.prevent="emit('search')">
         <v-row density="compact">
           <v-col v-for="field in visibleFields" :key="field.name" cols="12" sm="6" md="3">
+            <!-- 关联表远程模糊选择（SPA-20r）：提交关联键 -->
+            <MapSelect
+              v-if="controlOf(field) === 'map'"
+              :field="field"
+              :label="field.displayName || field.name"
+              :value="model[field.name]"
+              @update:value="(v: any) => setValue(field.name, v)"
+            />
+
             <!-- 用户等大基数关联：远程模糊选择，提交用户编号 -->
             <UserSearchSelect
-              v-if="isUserField(field)"
+              v-else-if="controlOf(field) === 'user'"
               :model-value="model[field.name] as any"
               :placeholder="t('请输入用户名')"
               @update:model-value="(v: any) => setValue(field.name, v)"
             />
 
             <!-- 区间：日期 / 数值 / 文本 -->
-            <div v-else-if="isRangeField(field)" class="range-row">
+            <div v-else-if="controlOf(field) === 'range'" class="range-row">
               <v-text-field
                 :model-value="textValue(field.name)"
                 :type="rangeInputType(field)"
@@ -25,13 +34,13 @@
               />
               <span class="range-sep">{{ t('至') }}</span>
               <v-text-field
-                :model-value="textValue(field.end)"
+                :model-value="textValue(field.end ?? '')"
                 :type="rangeInputType(field)"
                 :placeholder="t('结束')"
                 variant="outlined"
                 density="compact"
                 hide-details
-                @update:model-value="(v: any) => setValue(field.end, v)"
+                @update:model-value="(v: any) => setValue(field.end ?? '', v)"
               />
             </div>
 
@@ -45,7 +54,7 @@
 
             <!-- 布尔 / 枚举 / 数据源：单选或多选 -->
             <v-select
-              v-else-if="hasOptions(field)"
+              v-else-if="controlOf(field) === 'select'"
               :model-value="model[field.name] as any"
               :items="optionsOf(field)"
               item-title="label"
@@ -112,8 +121,10 @@
 import { computed, ref, watch } from 'vue';
 import type { DataField } from '@newlifex/cube';
 import FieldInput from '@/components/FieldInput.vue';
+import MapSelect from '@/components/MapSelect.vue';
 import UserSearchSelect from '@/components/UserSearchSelect.vue';
-import { isKeywordField, isRangeField, isUserField, searchPlaceholder } from '@/utils/search';
+import { isKeywordField, searchPlaceholder } from '@/utils/search';
+import { resolveSearchControl, visibleSearchFields, type SearchControl } from '@/utils/searchControl';
 import { t } from '@/i18n';
 
 const props = defineProps<{
@@ -133,7 +144,13 @@ const emit = defineEmits<{
 /** 关键字查询项（kind=keyword）：最后一个查询项，紧邻搜索按钮且无标签 */
 const keywordField = computed(() => props.fields.find((field) => isKeywordField(field)));
 const keywordName = computed(() => keywordField.value?.name ?? 'q');
-const conditionFields = computed(() => props.fields.filter((field) => !isKeywordField(field)));
+
+/**
+ * 条件区字段：剔除关键字与"无数据源、无映射的数值列"。
+ *
+ * 外键列（`mapProvider`）绝不再落入数值区间分支——这正是 SPA-20r 要修的问题。
+ */
+const conditionFields = computed(() => visibleSearchFields(props.fields));
 
 /** 未展开时展示的条件数（关键字不计入折叠） */
 const expanded = ref(false);
@@ -142,6 +159,15 @@ const visibleFields = computed(() => {
   if (!collapsible.value || expanded.value) return conditionFields.value;
   return conditionFields.value.slice(0, props.collapseAfter ?? 4);
 });
+
+/** 每个字段的控件形态只解析一次，模板里反复调用不重复计算 */
+const controls = computed<Map<string, SearchControl>>(
+  () => new Map(props.fields.map((field) => [field.name, resolveSearchControl(field)])),
+);
+
+function controlOf(field: DataField): SearchControl {
+  return controls.value.get(field.name) ?? resolveSearchControl(field);
+}
 
 // 条件数量变化（切换实体）时收起
 watch(
@@ -157,6 +183,7 @@ function textValue(key: string): string {
 }
 
 function setValue(key: string, value: unknown) {
+  if (!key) return;
   model.value[key] = value;
 }
 
@@ -184,10 +211,6 @@ function isMultiple(field: DataField): boolean {
   if (field.multiple) return true;
   const itemType = itemTypeOf(field);
   return itemType === 'multipleselect' || itemType === 'multiselect' || itemType === 'checkboxlist';
-}
-
-function hasOptions(field: DataField): boolean {
-  return (field.dataSource && Object.keys(field.dataSource).length > 0) || field.typeName === 'Boolean';
 }
 
 function optionsOf(field: DataField): Array<{ value: unknown; label: string }> {
