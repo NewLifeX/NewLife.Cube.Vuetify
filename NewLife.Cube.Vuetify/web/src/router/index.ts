@@ -86,12 +86,25 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '个人资料' },
       },
       {
+        path: 'account/tenants',
+        name: 'MyTenants',
+        component: () => import('@/views/account/tenants.vue'),
+        meta: { title: '我的租户' },
+      },
+      {
         path: 'account/security',
         name: 'Security',
         component: () => import('@/views/account/security.vue'),
         meta: { title: '安全设置' },
       },
       // 系统特殊页（H-02 ~ H-06）：必须早于 :type+ 通配
+      {
+        // SPA-63r 成员管理专用页：成员列表 + 按用户模糊搜索加入 + 启停/移除（不走通用动态页）
+        path: 'Admin/TenantMembers',
+        name: 'TenantMembers',
+        component: () => import('@/views/admin/tenant-members.vue'),
+        meta: { title: '成员管理' },
+      },
       {
         // SPA-63r 成员管理专用页：成员列表 + 按用户模糊搜索加入 + 启停/移除（不走通用动态页）
         path: 'Admin/TenantMembers',

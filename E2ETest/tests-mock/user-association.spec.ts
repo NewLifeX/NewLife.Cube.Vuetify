@@ -50,6 +50,10 @@ async function mock(page: Page, options: MockOptions = {}) {
   await page.route('**/*', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
+    if (url.origin !== new URL(process.env.E2E_MOCK_BASE_URL || 'http://127.0.0.1').origin) {
+      unexpected.push(`BLOCKED ${url.href}`);
+      return route.abort();
+    }
     const path = url.pathname;
     const method = req.method();
     if (!/^\/(api|Cube|Auth|Sso|Notify)(\/|$)/.test(path)) return route.continue();

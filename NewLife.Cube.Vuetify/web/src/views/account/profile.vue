@@ -89,13 +89,49 @@
             <v-textarea v-model="form.remark" :label="t('备注')" variant="outlined" rows="2" auto-grow />
           </v-col>
         </v-row>
+
+        <!-- 我的租户摘要（SPA-12）：当前租户、成员标签与查看全部入口 -->
+        <section v-if="tenantLoading || tenantError || tenantData?.enableTenant" class="tenant-summary mt-4 pt-4">
+          <div class="d-flex align-center flex-wrap ga-2 mb-2">
+            <h3 class="text-title-medium">{{ t('我的租户') }}</h3>
+            <v-spacer />
+            <v-btn v-if="tenantData?.enableTenant" size="small" variant="text" color="primary" @click="router.push('/account/tenants')">
+              {{ t('查看全部') }}
+            </v-btn>
+          </div>
+          <div v-if="tenantLoading" class="cube-caption">{{ t('正在加载租户…') }}</div>
+          <v-alert v-else-if="tenantError" type="error" variant="tonal" density="compact">
+            <span>{{ t('资料加载失败') }}：{{ tenantError }}</span>
+            <v-btn class="ms-2" size="x-small" variant="outlined" @click="loadTenants">{{ t('重试') }}</v-btn>
+          </v-alert>
+          <template v-else-if="tenantData?.enableTenant">
+            <div class="mb-2">
+              <span class="cube-caption">{{ t('当前租户') }}：</span>
+              <span class="font-weight-medium current-tenant">{{ tenantCurrentName }}</span>
+            </div>
+            <div v-if="tenantData.items.length" class="d-flex flex-wrap ga-2">
+              <v-chip
+                v-for="item in tenantData.items"
+                :key="item.tenantId"
+                size="small"
+                :color="isCurrentMembership(item, tenantData.currentTenantId) ? 'success' : undefined"
+                variant="tonal"
+              >
+                {{ membershipLabel(item) }}
+                <template v-if="isCurrentMembership(item, tenantData.currentTenantId)">· {{ t('当前租户') }}</template>
+                <template v-if="!isMembershipEnabled(item)">· {{ t('已停用') }}</template>
+              </v-chip>
+            </div>
+            <div v-else class="cube-caption">{{ t('暂无租户') }}</div>
+          </template>
+        </section>
       </v-card-text>
     </v-card>
   </v-container>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
@@ -103,6 +139,16 @@ import { useUserStore } from '@/stores/user';
 import AccountNav from '@/components/AccountNav.vue';
 import { formatDateTime } from '@/utils/format';
 import { t } from '@/i18n';
+import {
+  isCurrentMembership,
+  isMembershipEnabled,
+  isUnauthorizedError,
+  membershipLabel,
+  resolveCurrentTenant,
+  tenantErrorMessage,
+  type TenantMembershipResult,
+} from '@/utils/myTenants';
+import { fetchTenantMemberships } from '@/utils/tenantApi';
 import { toast } from '@/utils/toast';
 
 const router = useRouter();
@@ -114,6 +160,15 @@ const error = ref('');
 const avatarInput = ref<HTMLInputElement | null>(null);
 /** 账号概览（G-01）：在线状态/登录次数/上次登录/IP/注册时间 */
 const info = ref<UserInfo | null>(null);
+
+/** 租户摘要：与我的租户页同源（GET /Auth/Tenants），失败只在摘要区提示 */
+const tenantLoading = ref(false);
+const tenantError = ref('');
+const tenantData = ref<TenantMembershipResult | null>(null);
+const tenantCurrentName = computed(() => {
+  const view = resolveCurrentTenant(tenantData.value, userStore.userInfo);
+  return view.isAdminConsole ? t('管理后台') : view.name;
+});
 
 const sexOptions = [
   { label: t('未知'), value: 0 },
@@ -159,6 +214,22 @@ async function load() {
     error.value = ex instanceof Error ? ex.message : t('资料加载失败');
   } finally {
     loading.value = false;
+  }
+}
+
+/** 读取租户摘要；401 由全局行为回登录页，不在摘要区叠加提示 */
+async function loadTenants() {
+  // 已知未开启多租户时不请求，避免给普通站点增加无用调用
+  if (userStore.userInfo && userStore.userInfo.enableTenant !== true) return;
+  tenantLoading.value = true;
+  tenantError.value = '';
+  try {
+    tenantData.value = await fetchTenantMemberships();
+  } catch (ex) {
+    tenantData.value = null;
+    if (!isUnauthorizedError(ex)) tenantError.value = tenantErrorMessage(ex, t('资料加载失败'));
+  } finally {
+    tenantLoading.value = false;
   }
 }
 
@@ -216,12 +287,18 @@ async function save() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void loadTenants();
+  void load();
+});
 </script>
 
 <style scoped>
 .profile-page {
   padding-top: 8px;
+}
+.tenant-summary {
+  border-block-start: 1px solid var(--cube-outline-variant);
 }
 .avatar-block {
   display: flex;

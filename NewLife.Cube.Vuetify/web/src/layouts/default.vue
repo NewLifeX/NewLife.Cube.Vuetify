@@ -98,7 +98,8 @@
             :key="tenant.id"
             :title="tenantLabel(tenant)"
             :active="isCurrentTenant(tenant)"
-            @click="switchTenant(tenant.id, tenant.code ?? '')"
+            :disabled="tenantSwitching"
+            @click="switchTenant(tenant.id)"
           />
         </v-list>
       </v-menu>
@@ -129,6 +130,7 @@
           <v-list-item prepend-icon="mdi-view-dashboard-outline" :title="t('工作台')" @click="router.push('/home')" />
           <v-list-item prepend-icon="mdi-account-outline" :title="t('个人中心')" @click="router.push('/account/profile')" />
           <v-list-item prepend-icon="mdi-shield-account-outline" :title="t('安全中心')" @click="router.push('/account/security')" />
+          <v-list-item v-if="userStore.userInfo?.enableTenant" prepend-icon="mdi-domain" :title="t('我的租户')" @click="router.push('/account/tenants')" />
           <v-list-item prepend-icon="mdi-bell-outline" :title="t('通知中心')" @click="router.push('/notify')" />
           <template v-if="isSystemAdmin">
             <v-divider />
@@ -239,7 +241,6 @@ import NotifyBell from '@/components/NotifyBell.vue';
 import AiAssistant from '@/components/AiAssistant.vue';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
-import cubeApi from '@/api';
 import {
   findMenuChain,
   isExternalMenuUrl,
@@ -248,8 +249,9 @@ import {
   searchMenus,
   visibleMenus,
 } from '@/utils/menu';
-import { saveTenant } from '@/utils/tenant';
-import { errorMessage } from '@/utils/errors';
+import { buildSwitcherOptions, isUnauthorizedError, tenantErrorMessage } from '@/utils/myTenants';
+import { switchTenant as switchTenantRequest } from '@/utils/tenantApi';
+import { tenantSwitching, TenantSwitchBusyError } from '@/utils/tenantSwitchLock';
 import { toast } from '@/utils/toast';
 import { t } from '@/i18n';
 
@@ -459,13 +461,7 @@ interface TenantOption {
   code?: string;
 }
 
-const tenantOptions = computed<TenantOption[]>(() => {
-  const info = userStore.userInfo;
-  if (!info?.enableTenant) return [];
-  const list: TenantOption[] = [...((info.tenants ?? []) as TenantOption[])];
-  if (info.isSystemAdmin) list.unshift({ id: 0, name: t('管理后台') });
-  return list;
-});
+const tenantOptions = computed<TenantOption[]>(() => buildSwitcherOptions(userStore.userInfo));
 
 function tenantLabel(tenant: TenantOption): string {
   if (tenant.id === 0) return t('管理后台');
@@ -483,18 +479,15 @@ const currentTenantLabel = computed(() => {
   return info.tenantName || info.tenantCode || String(info.tenantId);
 });
 
-async function switchTenant(tenantId: number, code: string) {
+async function switchTenant(tenantId: number) {
   try {
-    const res = await cubeApi.user.switchTenant(tenantId);
-    if (res.code !== 0) {
-      toast.error(res.message || t('切换租户失败'));
-      return;
-    }
-    saveTenant(code);
+    await switchTenantRequest(tenantId);
     toast.success(t('租户已切换'));
     window.location.reload();
   } catch (ex) {
-    toast.error(errorMessage(ex, t('切换租户失败')).detail);
+    // 已有切换在进行：与我的租户页共用同一把锁，重复调用静默忽略
+    if (ex instanceof TenantSwitchBusyError || isUnauthorizedError(ex)) return;
+    toast.error(tenantErrorMessage(ex, t('切换租户失败')));
   }
 }
 

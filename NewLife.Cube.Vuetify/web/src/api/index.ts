@@ -6,10 +6,13 @@
  */
 import { createCubeApi } from '@newlifex/cube';
 import { languageHeaders } from '@/utils/language';
+import { applyPageRequestScope } from '@/utils/tenantScope';
 import { tenantHeaders } from '@/utils/tenant';
 
 const cubeApi = createCubeApi({
   baseURL: '',
+  // 租户成员页的路由 tenantId 只附加到该页面路径下的请求；其他页面与服务接口原样放行
+  onRequestHook: (config) => applyPageRequestScope(config),
   additionalRequestHeaders: () => ({ ...languageHeaders(), ...tenantHeaders() }),
 });
 
