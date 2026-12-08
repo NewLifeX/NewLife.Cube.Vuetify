@@ -183,7 +183,7 @@ test.describe('SPA-20r 外键搜索不退化', () => {
 });
 
 test.describe('SPA-21s 列宽区间', () => {
-  test('声明区间的列输出 minmax 并省略，未声明的列保持自适应', async ({ page }) => {
+  test('声明区间的列省略并可悬浮全文，未声明的列不截断', async ({ page }) => {
     await setup(page);
     await page.goto('/Admin/OAuthConfig');
 
@@ -214,6 +214,41 @@ test.describe('SPA-30r 图表入口', () => {
     await page.goto('/Admin/OAuthConfig');
     await expect(page.locator('.data-table tbody tr').first()).toBeVisible();
     await expect(page.getByRole('button', { name: '图表' })).toHaveCount(1);
+  });
+
+  test('地图就绪后 bar/pie/map 三张图同时存在，非地图图不被清空', async ({ page }) => {
+    const state = await setup(page);
+    // 与实测 /api/Cube/Area/charts 同形：bar + pie + map(+scatter)
+    state.chartBody = [
+      {
+        title: { text: '按类型' },
+        xAxis: { type: 'category', data: ['公司', '部门'] },
+        yAxis: { type: 'value' },
+        series: [{ type: 'bar', data: [1, 2] }],
+      },
+      { title: { text: '占比' }, series: [{ type: 'pie', radius: ['40%', '70%'], data: [{ name: 'a', value: 1 }] }] },
+      {
+        title: { text: '地图' },
+        visualMap: { min: 0, max: 3, left: '5%', bottom: '5%', inRange: { color: ['#e0f3f8', '#08519c'] } },
+        series: [
+          { type: 'map', map: 'china', data: [{ name: '广东省', value: 2 }] },
+          { type: 'scatter', coordinateSystem: 'geo', data: [{ name: '广州', value: [113.26, 23.13] }] },
+        ],
+      },
+    ];
+    await page.goto('/Admin/OAuthConfig');
+    await expect(page.locator('.data-table tbody tr').first()).toBeVisible();
+    await page.getByRole('button', { name: '图表' }).click();
+
+    // 三个容器各有一张 ECharts 画布（地图 GeoJSON 是异步加载的，等它画出来）
+    await expect(page.locator('.chart-item canvas')).toHaveCount(3, { timeout: 20_000 });
+    // 每个容器都真的绘制了（非零尺寸），而不是"实例被清空后留白"
+    for (let index = 0; index < 3; index += 1) {
+      const box = await page.locator('.chart-item').nth(index).boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThan(0);
+      expect(box?.height ?? 0).toBeGreaterThan(0);
+    }
+    expect(state.unexpected).toEqual([]);
   });
 });
 
