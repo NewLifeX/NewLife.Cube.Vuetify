@@ -1,7 +1,7 @@
 /**
  * 列宽最小最大自适应（SPA-21s）。
  *
- * 后端 `ListField.MinWidth` / `ColumnMaxWidth` 下发为元数据 `minWidth` / `columnMaxWidth`
+ * 后端 `ListField.MinWidth` / `MaxWidth` 下发为元数据 `minWidth` / `maxWidth`
  * （实测：Log 页 `Remark(320-640)`、`Action(120-220)`、`TraceId(80-160)`、`CreateTime(90-160)`；
  * OAuth 配置 `AppId/Server/GrantType/Scope/AppUrl/FieldMap` 均为 `120-260`）。
  *
@@ -95,10 +95,10 @@ export function shouldClampColumn(field: DataField): boolean {
   return range.max < UNBOUNDED || isDeclaredWidthRange(field);
 }
 
-/** 后端是否显式声明了列宽区间（minWidth / columnMaxWidth 任一） */
+/** 后端是否显式声明了列宽区间（minWidth / maxWidth 任一） */
 function isDeclaredWidthRange(field: DataField): boolean {
   const source = field as unknown as Record<string, unknown>;
-  return source.minWidth !== undefined || source.columnMaxWidth !== undefined;
+  return source.minWidth !== undefined || source.maxWidth !== undefined;
 }
 
 /**

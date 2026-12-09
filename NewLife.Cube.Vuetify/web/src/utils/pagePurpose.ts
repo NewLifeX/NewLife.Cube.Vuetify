@@ -97,6 +97,6 @@ export function auditColumnWidth(field: DataField, audit: boolean): { min: numbe
   if (!audit || !isAuditDetailField(field)) return undefined;
   // 已经声明了列宽区间的列尊重后端声明
   const record = field as unknown as Record<string, unknown>;
-  if (record.minWidth || record.MinWidth || record.columnMaxWidth || record.ColumnMaxWidth) return undefined;
+  if (record.minWidth || record.MinWidth || record.maxWidth || record.MaxWidth) return undefined;
   return { min: AUDIT_DETAIL_MIN_WIDTH, max: AUDIT_DETAIL_MAX_WIDTH };
 }

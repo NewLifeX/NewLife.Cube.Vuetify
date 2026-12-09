@@ -850,7 +850,7 @@ const headers = computed(() => {
     title: field.header || field.displayName || field.name,
     key: field.name,
     sortable: !treeField.value,
-    // SPA-21s：声明了 minWidth/columnMaxWidth 的列交给内容自适应，未声明的保持原有列宽规范
+    // SPA-21s：声明了 minWidth/maxWidth 的列交给内容自适应，未声明的保持原有列宽规范
     // SPA-66r：审计页的详细信息列给足宽度
     width: resolveDeclaredColumnWidth(field),
     align: vuetifyAlign(resolveColumnAlign(field)),

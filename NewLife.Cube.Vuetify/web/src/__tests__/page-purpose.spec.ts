@@ -29,13 +29,13 @@ const field = (patch: Record<string, unknown>): DataField =>
 /** 与 `GET /api/Admin/Log/meta` 实测一致：Success 显示名被改成 Result；Remark 是详细信息列 */
 const logFields: DataField[] = [
   field({ name: 'Category', typeName: 'String', displayName: '类别' }),
-  field({ name: 'Action', typeName: 'String', displayName: '操作', minWidth: 120, columnMaxWidth: 220 }),
-  field({ name: 'Remark', typeName: 'String', displayName: '详细信息', minWidth: 320, columnMaxWidth: 640 }),
+  field({ name: 'Action', typeName: 'String', displayName: '操作', minWidth: 120, maxWidth: 220 }),
+  field({ name: 'Remark', typeName: 'String', displayName: '详细信息', minWidth: 320, maxWidth: 640 }),
   field({ name: 'LinkId', typeName: 'Int64', displayName: '链接' }),
   field({ name: 'Success', typeName: 'Boolean', displayName: 'Result' }),
   field({ name: 'UserName', typeName: 'String', displayName: '用户名' }),
-  field({ name: 'TraceId', typeName: 'String', displayName: '追踪', minWidth: 80, columnMaxWidth: 160 }),
-  field({ name: 'CreateTime', typeName: 'DateTime', displayName: '时间', minWidth: 90, columnMaxWidth: 160 }),
+  field({ name: 'TraceId', typeName: 'String', displayName: '追踪', minWidth: 80, maxWidth: 160 }),
+  field({ name: 'CreateTime', typeName: 'DateTime', displayName: '时间', minWidth: 90, maxWidth: 160 }),
 ];
 
 describe('按用途设计页面：日志审计排版（SPA-66r）', () => {
