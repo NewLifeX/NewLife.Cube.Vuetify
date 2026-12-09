@@ -17,6 +17,7 @@ import {
   type MapProviderMeta,
 } from '@/utils/searchControl';
 import type { DataField } from '@newlifex/cube';
+import { normalizeMapOptions, toMapKey } from '@newlifex/cube';
 
 /** 远程检索选项 */
 export interface MapSearchOption {
@@ -63,23 +64,6 @@ export interface MapSearchLoader {
   readonly keyword: string;
 }
 
-/** 行对象取值：先精确匹配，再大小写不敏感匹配 */
-function pickValue(row: Record<string, unknown>, names: string[]): unknown {
-  for (const name of names) {
-    if (!name) continue;
-    if (row[name] !== undefined) return row[name];
-    const hit = Object.keys(row).find((key) => key.toLowerCase() === name.toLowerCase());
-    if (hit !== undefined) return row[hit];
-  }
-  return undefined;
-}
-
-/** 行对象取文本 */
-function pickText(row: Record<string, unknown>, names: string[]): string {
-  const value = pickValue(row, names);
-  return value === undefined || value === null ? '' : String(value).trim();
-}
-
 /**
  * 解包列表响应：兼容 `{ code, data: [...] }` 信封、`{ data: { items } }` 与直接数组。
  *
@@ -104,8 +88,7 @@ export function normalizeMapRows(body: unknown): Array<Record<string, unknown>> 
 /**
  * 关联行 → 选项。
  *
- * 关联键无效（空 / NaN）的行直接丢弃；显示字段缺失时依次退回 `Name`/`name`，最后用键值占位，
- * 不伪造名称。
+ * 实现已上收到 `@newlifex/cube`（键取 `provider.key`、显示字段逐级退回），此处保留历史签名。
  *
  * @param row 关联表行
  * @param provider 关联表信息
@@ -117,23 +100,22 @@ export function toMapOption(
   provider: MapProviderMeta | null,
   keyName: string,
 ): MapSearchOption | null {
-  const rawKey = pickValue(row, [keyName, provider?.key ?? '', 'Id', 'id']);
-  if (rawKey === undefined || rawKey === null || String(rawKey).trim() === '') return null;
-  const textKey = String(rawKey).trim();
-  const numeric = Number(textKey);
-  const value = Number.isFinite(numeric) && textKey !== '' ? numeric : textKey;
-
-  const display = pickText(row, [provider?.display ?? '', 'Name', 'name', 'DisplayName', 'displayName']);
-  return { value, label: display || textKey };
+  const key = keyName || provider?.key || 'Id';
+  // 共享包签名是 (provider, row)，键取 provider.key
+  const one = normalizeMapOptions({ key, display: provider?.display }, [row])[0];
+  return one ? { value: one.value, label: one.label } : null;
 }
 
-/** 当前值归一：空值与非法值视为未选择 */
+/**
+ * 当前值归一：空值与非法值视为未选择。
+ *
+ * 复用共享包的 `toMapKey`，保证各皮肤提交的关联键形态一致。
+ *
+ * @param value 原始值
+ * @returns 数字、字符串或 undefined
+ */
 export function toMapValue(value: unknown): number | string | undefined {
-  if (value === null || value === undefined) return undefined;
-  const text = String(value).trim();
-  if (!text) return undefined;
-  const numeric = Number(text);
-  return Number.isFinite(numeric) ? numeric : text;
+  return toMapKey(value);
 }
 
 /**
