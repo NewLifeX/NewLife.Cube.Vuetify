@@ -61,20 +61,20 @@ describe('关联字段搜索控件（SPA-20r）', () => {
   });
 
   it('mapProvider 兼容 camelCase、PascalCase 与 JSON 字符串，缺实体时不误判', () => {
-    expect(readMapProvider(field({ name: 'A', mapProvider: { Entity: 'Tenant', Key: 'Id', Display: 'Name', Table: 'Tenant' } }))).toEqual({
+    expect(readMapProvider(field({ name: 'A', mapProvider: { Entity: 'Tenant', Key: 'Id', Display: 'Name', Table: 'Tenant' } as never }))).toEqual({
       entity: 'Tenant',
       key: 'Id',
       display: 'Name',
       table: 'Tenant',
     });
-    expect(readMapProvider(field({ name: 'B', mapProvider: '{"entity":"Tenant","display":"Name"}' }))).toEqual({
+    expect(readMapProvider(field({ name: 'B', mapProvider: '{"entity":"Tenant","display":"Name"}' as never }))).toEqual({
       entity: 'Tenant',
       key: undefined,
       display: 'Name',
       table: undefined,
     });
-    expect(readMapProvider(field({ name: 'C', mapProvider: { foo: 1 } }))).toBeNull();
-    expect(readMapProvider(field({ name: 'D', mapProvider: 'not-json' }))).toBeNull();
+    expect(readMapProvider(field({ name: 'C', mapProvider: { foo: 1 } as never }))).toBeNull();
+    expect(readMapProvider(field({ name: 'D', mapProvider: 'not-json' as never }))).toBeNull();
     expect(readMapProvider(field({ name: 'E' }))).toBeNull();
   });
 

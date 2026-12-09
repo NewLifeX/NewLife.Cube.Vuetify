@@ -13,23 +13,18 @@
  *
  * 元数据字段名可能是 PascalCase（`mapProvider` 的 `entity/key/display/table`），
  * 也可能是 camelCase 或被序列化成字符串，取值一律容错（见 {@link readMapProvider}）。
+ *
+ * `readMapProvider` 改为从 `@newlifex/cube` 引入共享实现（各皮肤同一口径）；类型先本地定义，
+ * 供本模块的函数签名使用。
  */
-import type { DataField } from '@newlifex/cube';
+import type { DataField, MapProvider } from '@newlifex/cube';
+import { readMapProvider as readMapProviderShared, type MapSearchField } from '@newlifex/cube';
 
 /** 搜索控件形态 */
 export type SearchControl = 'keyword' | 'user' | 'map' | 'select' | 'range' | 'hidden' | 'text';
 
-/** 关联表信息（后端 `/meta.search` 的 `mapProvider`） */
-export interface MapProviderMeta {
-  /** 实体名，如 User / Tenant / Department */
-  entity?: string;
-  /** 关联键字段名 */
-  key?: string;
-  /** 关联表主显示字段名 */
-  display?: string;
-  /** 关联表名，用于兜底接口地址 */
-  table?: string;
-}
+/** 关联表信息（后端 `/meta.search` 的 `mapProvider`）。共享包已定义，此处取别名保持一致 */
+export type MapProviderMeta = MapProvider;
 
 /** 数值列（无数据源时区间查询对运维无意义，不提供搜索项） */
 const NUMERIC_TYPES = new Set([
@@ -63,50 +58,16 @@ export function hasSearchDataSource(field: DataField): boolean {
   return !!field.dataSource && Object.keys(field.dataSource).length > 0;
 }
 
-/** 取值字段：PascalCase 或 camelCase 都能读到 */
-function pickText(source: Record<string, unknown>, names: string[]): string {
-  for (const name of names) {
-    const value = source[name];
-    if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim();
-  }
-  return '';
-}
-
 /**
- * 读取关联表信息：兼容 camelCase / PascalCase，以及被序列化成 JSON 字符串的值。
+ * 读取关联表信息。兼容 camelCase / PascalCase 以及被序列化成 JSON 字符串的值。
+ *
+ * 实现已上收到 `@newlifex/cube`，各皮肤同一口径；此处保留同名导出，调用方无需改动。
  *
  * @param field 字段元数据
  * @returns 关联表信息；字段没有 `mapProvider` 时返回 null
  */
 export function readMapProvider(field: Pick<DataField, 'name'> | undefined | null): MapProviderMeta | null {
-  if (!field) return null;
-  const raw = (field as unknown as Record<string, unknown>).mapProvider;
-  if (!raw) return null;
-
-  let source: Record<string, unknown>;
-  if (typeof raw === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      source = parsed as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  } else if (typeof raw === 'object') {
-    source = raw as Record<string, unknown>;
-  } else {
-    return null;
-  }
-
-  const meta: MapProviderMeta = {
-    entity: pickText(source, ['entity', 'Entity']) || undefined,
-    key: pickText(source, ['key', 'Key']) || undefined,
-    display: pickText(source, ['display', 'Display']) || undefined,
-    table: pickText(source, ['table', 'Table']) || undefined,
-  };
-  // 至少要有实体或表名，否则无法推导列表接口，按"没有映射"处理
-  if (!meta.entity && !meta.table) return null;
-  return meta;
+  return readMapProviderShared(field as MapSearchField | null | undefined) as MapProviderMeta | null;
 }
 
 /**
