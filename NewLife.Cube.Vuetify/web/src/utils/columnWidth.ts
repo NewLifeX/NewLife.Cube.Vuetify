@@ -16,6 +16,7 @@
  * 区间相等等价固定宽度（按该像素定宽，不需要再省略）。
  */
 import type { DataField } from '@newlifex/cube';
+import { resolveWidthRange } from '@newlifex/cube';
 
 /** 列宽区间 */
 export interface ColumnWidthRange {
@@ -31,18 +32,6 @@ const UNBOUNDED = 100000;
 /** 未声明下限时，省略单元格的最小宽度（保证短内容也有阅读宽度） */
 export const CLAMP_MIN_WIDTH = 6 * 16;
 
-/** 元数据取数：兼容 camelCase / PascalCase，数字字符串也能识别 */
-function readNumber(field: DataField, names: string[]): number | undefined {
-  const record = field as unknown as Record<string, unknown>;
-  for (const name of names) {
-    const raw = record[name];
-    if (raw === undefined || raw === null || raw === '') continue;
-    const value = Number(raw);
-    if (Number.isFinite(value) && value > 0) return Math.round(value);
-  }
-  return undefined;
-}
-
 /**
  * 读取列宽区间。
  *
@@ -50,18 +39,10 @@ function readNumber(field: DataField, names: string[]): number | undefined {
  * @returns 归一后的区间；未声明（或声明无效）时返回 null
  */
 export function resolveColumnWidthRange(field: DataField): ColumnWidthRange | null {
-  const minRaw = readNumber(field, ['minWidth', 'MinWidth']);
-  const maxRaw = readNumber(field, ['columnMaxWidth', 'ColumnMaxWidth']);
-  if (minRaw === undefined && maxRaw === undefined) return null;
-
-  const min = minRaw ?? 1;
-  const max = maxRaw ?? UNBOUNDED;
-  if (max < min) {
-    // 元数据写反：按较大的值定宽，避免浏览器按非法 CSS 处理
-    const fixed = Math.max(min, max);
-    return { min: fixed, max: fixed };
-  }
-  return { min, max };
+  // 区间解析已上收到 @newlifex/cube：单端补齐默认上下限、写反自动交换、两端等价固定宽度
+  const range = resolveWidthRange(field);
+  if (!range) return null;
+  return { min: range.min, max: range.max };
 }
 
 /**
@@ -109,7 +90,15 @@ export function resolveFixedColumnWidth(field: DataField): number | undefined {
  */
 export function shouldClampColumn(field: DataField): boolean {
   const range = resolveColumnWidthRange(field);
-  return !!range && range.max < UNBOUNDED;
+  if (!range) return false;
+  // 只声明下限（后端未给上限）时上限取默认封顶值，仍按「声明了区间」处理
+  return range.max < UNBOUNDED || isDeclaredWidthRange(field);
+}
+
+/** 后端是否显式声明了列宽区间（minWidth / columnMaxWidth 任一） */
+function isDeclaredWidthRange(field: DataField): boolean {
+  const source = field as unknown as Record<string, unknown>;
+  return source.minWidth !== undefined || source.columnMaxWidth !== undefined;
 }
 
 /**

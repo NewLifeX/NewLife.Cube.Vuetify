@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { DataField } from '@newlifex/cube';
 import {
   cellClampStyle,
-  CLAMP_MIN_WIDTH,
   isFixedWidthRange,
   resolveColumnWidthRange,
   resolveFixedColumnWidth,
@@ -59,14 +58,16 @@ describe('列宽最小最大自适应（SPA-21s，真实元数据取值）', () 
     expect(resolveFixedColumnWidth(plain)).toBeUndefined();
   });
 
-  it('只声明下限不省略、只声明上限按兜底下限省略、区间相等即固定宽度', () => {
+  it('只声明下限时仍按区间省略、只声明上限按兜底下限省略、区间相等即固定宽度', () => {
     const minOnly = field({ name: 'A', minWidth: 140 });
-    expect(resolveColumnWidthRange(minOnly)).toEqual({ min: 140, max: 100000 });
-    expect(shouldClampColumn(minOnly)).toBe(false);
+    // 共享包口径：只声明下限时以默认上限 420 封顶，因此同样按「有上限」处理
+    expect(resolveColumnWidthRange(minOnly)).toEqual({ min: 140, max: 420 });
+    expect(shouldClampColumn(minOnly)).toBe(true);
     expect(usesFluidColumn(minOnly)).toBe(true);
 
     const maxOnly = field({ name: 'B', columnMaxWidth: 220 });
-    expect(cellClampStyle(maxOnly)).toEqual({ minWidth: `${CLAMP_MIN_WIDTH}px`, maxWidth: '220px' });
+    // 共享包口径：只声明上限时以默认下限 120 兜底（比旧实现的 96 更宽，避免列名被挤压）
+    expect(cellClampStyle(maxOnly)).toEqual({ minWidth: '120px', maxWidth: '220px' });
 
     const equal = field({ name: 'C', minWidth: 120, columnMaxWidth: 120 });
     expect(isFixedWidthRange({ min: 120, max: 120 })).toBe(true);
@@ -74,13 +75,13 @@ describe('列宽最小最大自适应（SPA-21s，真实元数据取值）', () 
     expect(resolveFixedColumnWidth(equal)).toBe(120);
   });
 
-  it('区间写反时按较大值定宽，避免浏览器按非法 CSS 处理', () => {
-    expect(resolveColumnWidthRange(field({ name: 'D', minWidth: 260, columnMaxWidth: 180 }))).toEqual({ min: 260, max: 260 });
-    expect(resolveFixedColumnWidth(field({ name: 'D', minWidth: 260, columnMaxWidth: 180 }))).toBe(260);
+  it('区间写反时自动交换，避免浏览器按非法 CSS 处理', () => {
+    expect(resolveColumnWidthRange(field({ name: 'D', minWidth: 260, columnMaxWidth: 180 }))).toEqual({ min: 180, max: 260 });
   });
 
-  it('PascalCase 与数字字符串同样识别', () => {
-    expect(resolveColumnWidthRange(field({ name: 'E', MinWidth: 100, ColumnMaxWidth: 180 }))).toEqual({ min: 100, max: 180 });
-    expect(resolveColumnWidthRange(field({ name: 'F', minWidth: '90', columnMaxWidth: '90' }))).toEqual({ min: 90, max: 90 });
+  it('命名与取值的键名口径', () => {
+    // 后端下发的就是 camelCase，取值只认这两个键名
+    expect(resolveColumnWidthRange(field({ name: 'E', minWidth: 100, columnMaxWidth: 180 }))).toEqual({ min: 100, max: 180 });
+    expect(resolveColumnWidthRange(field({ name: 'F', minWidth: 90, columnMaxWidth: 90 }))).toEqual({ min: 90, max: 90 });
   });
 });
