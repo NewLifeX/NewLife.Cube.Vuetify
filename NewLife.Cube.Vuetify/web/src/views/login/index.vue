@@ -83,6 +83,8 @@
               <span v-else class="captcha-svg" v-html="captchaSvg" />
             </div>
           </div>
+          <!-- 多租户：明确告知正在登录哪个租户（后端已用 EnableTenant && LoginShowTenant 合成该开关） -->
+          <v-alert v-if="tenantTip" type="info" variant="tonal" density="compact" class="mb-2">{{ tenantTip }}</v-alert>
           <v-text-field
             v-if="enableTenant"
             v-model="tenantCode"
@@ -351,6 +353,12 @@ const mailEnabled = computed(() => loginConfig.value?.login?.mail === true);
 const registerEnabled = computed(() => loginConfig.value?.register?.enabled === true);
 const forgotEnabled = computed(() => smsEnabled.value || mailEnabled.value);
 const enableTenant = computed(() => loginConfig.value?.enableTenant === true);
+// 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
+const tenantTip = computed(() => {
+  const cfg = loginConfig.value;
+  if (!cfg?.loginShowTenant || !cfg.tenantName) return '';
+  return t('正在登录：{name}', { name: cfg.tenantName });
+});
 /** 发送验证码需要图形验证码（防短信轰炸） */
 const showSendCaptcha = computed(() => loginConfig.value?.login?.sendCode === true);
 /** OIDC/SSO 平台：单独展示单点登录入口 */

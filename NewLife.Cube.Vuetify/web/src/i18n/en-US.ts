@@ -70,6 +70,7 @@ export const EN_US: Record<string, string> = {
   '管理后台': 'Admin console',
   '租户': 'Tenant',
   '租户编码': 'Tenant code',
+  '正在登录：{name}': 'Signing in to: {name}',
   '搜索菜单': 'Search menus',
   '输入菜单名称，回车跳转': 'Type a menu name and press Enter',
   '没有匹配的菜单': 'No matching menu',
