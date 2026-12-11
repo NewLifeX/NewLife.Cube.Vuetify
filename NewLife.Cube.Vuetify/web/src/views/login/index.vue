@@ -271,6 +271,7 @@ import { sanitizeHtml } from '@/utils/sanitize';
 import { describeError } from '@/utils/errors';
 import { toast } from '@/utils/toast';
 import { t } from '@/i18n';
+import type { LoginTenantFields } from '@/utils/tenantDenied';
 
 const route = useRoute();
 const router = useRouter();
@@ -355,7 +356,8 @@ const forgotEnabled = computed(() => smsEnabled.value || mailEnabled.value);
 const enableTenant = computed(() => loginConfig.value?.enableTenant === true);
 // 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
 const tenantTip = computed(() => {
-  const cfg = loginConfig.value;
+  // 共享包类型尚未含租户字段，按后端契约断言（见 utils/tenantDenied）
+  const cfg = loginConfig.value as (typeof loginConfig.value & LoginTenantFields) | null;
   if (!cfg?.loginShowTenant || !cfg.tenantName) return '';
   return t('正在登录：{name}', { name: cfg.tenantName });
 });
