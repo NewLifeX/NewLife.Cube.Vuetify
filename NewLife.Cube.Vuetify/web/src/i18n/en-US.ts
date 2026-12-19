@@ -846,6 +846,12 @@ export const EN_US: Record<string, string> = {
   '没有权限查看该用户': 'You do not have permission to view this user',
   '该用户不存在，或你没有查看该用户的权限': 'This user does not exist, or you do not have permission to view them',
   '用户详情加载失败': 'Failed to load user details',
+  '资料详情': 'Profile details',
+  '关联账号': 'Linked accounts',
+  '令牌': 'Tokens',
+  'OAuth 日志': 'OAuth logs',
+  '操作日志': 'Operation logs',
+  '通知记录': 'Notification records',
 
   // ── 安全状态与登录信息（对齐最新 Vue） ──
   '安全评分': 'Security score',
