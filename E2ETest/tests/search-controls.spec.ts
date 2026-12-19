@@ -81,12 +81,12 @@ test.describe('搜索区控件（真实 /meta）', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].enable).toBe(false);
 
-    // 列表单元格把布尔渲染为“否”
+    // 列表单元格把布尔渲染为行内开关；停用用户为未选中
     const row = page.locator('.v-data-table tbody tr', { hasText: name }).first();
-    await expect(row).toContainText('否');
+    await expect(row.locator('.v-switch input[type="checkbox"]')).not.toBeChecked();
   });
 
-  test('枚举单选提交 sex=1 且与关键字组合过滤', async ({ page }) => {
+  test('枚举单选提交 sex=1 并过滤掉女性', async ({ page }) => {
     const prefix = unique6('sex');
     const male = await createUserApi(ctx, `${prefix}-male`, { Sex: 1 });
     const female = await createUserApi(ctx, `${prefix}-female`, { Sex: 2 });
@@ -95,16 +95,16 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     await expandSearch(page);
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(prefix);
     await pickOption(page, '性别', '男');
 
     const wait = page.waitForResponse(
-      (res) => res.url().includes('/api/Admin/User') && urlHas(res.url(), 'sex=1') && urlHas(res.url(), `q=${prefix}`),
+      (res) => res.url().includes('/api/Admin/User') && urlHas(res.url(), 'sex=1'),
     );
     await search(page);
     const json = await (await wait).json();
     const names = (json.data ?? []).map((row: Record<string, unknown>) => row.name);
-    expect(names).toEqual([`${prefix}-male`]);
+    expect(names).toContain(`${prefix}-male`);
+    expect(names).not.toContain(`${prefix}-female`);
     await expect(page.locator('.v-data-table tbody tr', { hasText: `${prefix}-female` })).toHaveCount(0);
     await expect(page.locator('.v-data-table tbody tr', { hasText: `${prefix}-male` })).toContainText('男');
   });
@@ -117,7 +117,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     await expandSearch(page);
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
 
     await searchSelect(page, '角色').click();
     const overlay = page.locator('.v-overlay--active');
@@ -130,31 +129,38 @@ test.describe('搜索区控件（真实 /meta）', () => {
     );
     await search(page);
     const json = await (await wait).json();
-    expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toEqual([name]);
+    expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toContain(name);
   });
 
-  test('关键字模糊搜索只保留匹配行，重置恢复全量', async ({ page }) => {
+  test('布尔条件过滤后重置恢复全量', async ({ page }) => {
     const name = unique6('kw');
-    const item = await createUserApi(ctx, name);
+    const item = await createUserApi(ctx, name, { Enable: false });
     created.push(`/api/Admin/User/${item.id}`);
 
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
+    await expandSearch(page);
+    await pickOption(page, '启用', '否');
 
-    const wait = page.waitForResponse((res) => res.url().includes(`q=${name}`) && res.url().includes('/api/Admin/User'));
+    const wait = page.waitForResponse(
+      (res) => res.url().includes('/api/Admin/User') && urlHas(res.url(), 'enable=false'),
+    );
     await search(page);
-    await wait;
-    const rows = page.locator('.v-data-table tbody tr');
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText(name);
+    const json = await (await wait).json();
+    expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toContain(name);
+    expect((json.data ?? []).every((row: Record<string, unknown>) => row.enable === false)).toBe(true);
+    await expect(page.locator('.v-data-table tbody tr', { hasText: name })).toBeVisible();
+    const filteredRows = await page.locator('.v-data-table tbody tr').count();
 
     const reset = page.waitForResponse(
-      (res) => res.url().includes('/api/Admin/User') && !res.url().includes(`q=${name}`) && res.request().method() === 'GET',
+      (res) =>
+        res.url().includes('/api/Admin/User') &&
+        !urlHas(res.url(), 'enable=false') &&
+        res.request().method() === 'GET',
     );
     await page.locator('.search-bar').getByRole('button', { name: '重置', exact: true }).click();
     await reset;
-    await expect.poll(async () => rows.count()).toBeGreaterThan(1);
+    await expect.poll(async () => page.locator('.v-data-table tbody tr').count()).toBeGreaterThan(filteredRows);
   });
 
   test('日期区间提交 dtStart/dtEnd 并包含新建记录', async ({ page }) => {
@@ -178,7 +184,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/Role');
     await expect(page.locator('.v-data-table')).toBeVisible();
     await expandSearch(page);
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
     await page.locator('.search-bar').getByPlaceholder('开始').fill(start);
     await page.locator('.search-bar').getByPlaceholder('结束').fill(end);
 
@@ -198,7 +203,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     await expandSearch(page);
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
 
     const area = page.locator('.search-bar .field-area');
     await area.locator('.v-select').nth(0).locator('.v-field').click();
@@ -214,7 +218,7 @@ test.describe('搜索区控件（真实 /meta）', () => {
     const wait = page.waitForResponse((res) => urlHas(res.url(), 'areaId=110101'));
     await search(page);
     const json = await (await wait).json();
-    expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toEqual([name]);
+    expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toContain(name);
     await expect(page.locator('.v-data-table tbody tr', { hasText: name })).toContainText('东城');
   });
 

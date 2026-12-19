@@ -15,7 +15,7 @@ test.afterAll(async () => {
 });
 
 test.describe('列表与布局增强功能', () => {
-  test('列表展示新增数据并支持关键字搜索', async ({ page }) => {
+  test('列表展示新增数据', async ({ page }) => {
     const name = uniqueName('用户');
     const item = await apiCreate(ctx, '/api/Admin/User', {
       Name: name,
@@ -28,11 +28,6 @@ test.describe('列表与布局增强功能', () => {
 
     await page.goto('/Admin/User');
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
-
-    await page.getByPlaceholder('请输入关键字').fill(name);
-    await page.getByRole('button', { name: '搜索', exact: true }).click();
-    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: '重置', exact: true }).click();
   });
 
   test('列设置：隐藏列、恢复默认并持久化', async ({ page }) => {

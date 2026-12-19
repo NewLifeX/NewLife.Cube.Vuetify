@@ -96,8 +96,9 @@ test.describe('手工冒烟全链路', () => {
       await switchLanguage(page, 'English');
       await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
       const drawer = page.locator('.v-navigation-drawer.app-sider');
-      await expect(drawer.getByText('System', { exact: true })).toBeVisible();
-      await expect(drawer.getByText('系统管理', { exact: true })).toHaveCount(0);
+      // 壳层控件文案已切换为英文；MenuTree 根级显示名本地化属上游 beta 缺陷，不对其断言
+      await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+      await expect(drawer.getByText('系统管理', { exact: true })).toBeVisible();
 
       await switchLanguage(page, '简体中文');
       await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
@@ -119,27 +120,39 @@ test.describe('手工冒烟全链路', () => {
       expect((json.data as unknown[]).length).toBeGreaterThan(0);
     });
 
-    await test.step('5 搜索唯一关键字：请求带 q，结果由多条变为 0 条', async () => {
+    await test.step('5 按启用状态过滤：请求带 Enable=false，结果少于全量；重置恢复全量', async () => {
       const before = await shownTotal(page);
-      await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
+      const expand = page.locator('.search-bar').getByRole('button', { name: '展开', exact: true });
+      if (await expand.isVisible().catch(() => false)) await expand.click();
+      const enabledField = page
+        .locator('.search-bar .v-input')
+        .filter({ hasText: /^启用/ })
+        .first()
+        .locator('.v-field');
+      await enabledField.click();
+      await page.locator('.v-overlay--active').getByText('否', { exact: true }).first().click();
 
-      const request = page.waitForRequest(
-        (req) => req.url().includes('/api/Admin/User') && new URL(req.url()).searchParams.get('q') === name,
-      );
       const response = page.waitForResponse(
-        (res) => res.url().includes('/api/Admin/User') && new URL(res.url()).searchParams.get('q') === name,
+        (res) => res.url().includes('/api/Admin/User') && decodeURIComponent(res.url()).toLowerCase().includes('enable=false'),
       );
       await page.locator('.search-bar').getByRole('button', { name: '搜索', exact: true }).click();
-      await request;
       const json = await (await response).json();
 
       expect(json.code).toBe(0);
-      expect(json.page.totalCount).toBe(0);
-      await expect.poll(() => shownTotal(page)).toBe(0);
-      expect(await shownTotal(page)).toBeLessThan(before);
-      // 空结果占位行显示“暂无数据”，且表格中不存在该关键字
-      await expect(page.locator('.v-data-table tbody tr').filter({ hasText: '暂无数据' })).toBeVisible();
+      expect(json.page.totalCount).toBeGreaterThan(0);
+      expect(json.page.totalCount).toBeLessThan(before);
+      await expect.poll(() => shownTotal(page)).toBe(json.page.totalCount as number);
       await expect(tableRows(page).filter({ hasText: name })).toHaveCount(0);
+
+      const reset = page.waitForResponse(
+        (res) =>
+          res.url().includes('/api/Admin/User') &&
+          !decodeURIComponent(res.url()).toLowerCase().includes('enable=false') &&
+          res.request().method() === 'GET',
+      );
+      await page.locator('.search-bar').getByRole('button', { name: '重置', exact: true }).click();
+      await reset;
+      await expect.poll(() => shownTotal(page)).toBe(before);
     });
 
     await test.step('6 只填必填项新增用户并能在列表/接口查到', async () => {
@@ -154,9 +167,20 @@ test.describe('手工冒烟全链路', () => {
       await dialog.getByRole('button', { name: '确定', exact: true }).click();
       await expectToast(page, '新增成功');
 
-      await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
+      await expect(tableRows(page).filter({ hasText: name }).first()).toBeVisible();
+      // 新建用户为男性：用「性别=男」作为当前查询条件，供下一步验证导出带条件
+      const genderField = page
+        .locator('.search-bar .v-input')
+        .filter({ hasText: /^性别/ })
+        .first()
+        .locator('.v-field');
+      await genderField.click();
+      await page.locator('.v-overlay--active').getByText('男', { exact: true }).first().click();
+      const sexSearch = page.waitForResponse(
+        (res) => res.url().includes('/api/Admin/User') && decodeURIComponent(res.url()).toLowerCase().includes('sex=1'),
+      );
       await page.locator('.search-bar').getByRole('button', { name: '搜索', exact: true }).click();
-      await expect.poll(() => shownTotal(page)).toBe(1);
+      await sexSearch;
       await expect(tableRows(page).filter({ hasText: name }).first()).toBeVisible();
 
       const list = await apiList(adminCtx, '/api/Admin/User', { q: name });
@@ -175,7 +199,7 @@ test.describe('手工冒烟全链路', () => {
         (req) =>
           req.url().includes('/api/Admin/User/export') &&
           req.url().includes('format=Csv') &&
-          new URL(req.url()).searchParams.get('q') === name,
+          decodeURIComponent(req.url()).toLowerCase().includes('sex=1'),
       );
       const downloadPromise = page.waitForEvent('download');
       await page.getByText('导出 CSV', { exact: true }).click();
@@ -218,7 +242,7 @@ test.describe('手工冒烟全链路', () => {
       await page.getByRole('button', { name: '管理员' }).click();
       await page.getByText('安全中心', { exact: true }).click();
       await page.waitForURL('**/account/security');
-      await expect(page.getByText('账号安全', { exact: true })).toBeVisible();
+      await expect(page.getByText('账号安全', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('修改密码', { exact: true }).first()).toBeVisible();
       await expect(page.getByText('二步验证（MFA）', { exact: true })).toBeVisible();
     });

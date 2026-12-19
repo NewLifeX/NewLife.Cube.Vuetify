@@ -23,13 +23,10 @@ async function cellByHeader(page: Page, row: Locator, header: string) {
   throw new Error(`未找到列：${header}`);
 }
 
-async function searchUser(page: Page, keyword: string) {
-  await page.goto('/Admin/User');
+/** 新版 /meta 不再提供关键字字段：新建记录位于默认降序第一页，直接按唯一名称定位行 */
+async function gotoList(page: Page, path: string) {
+  await page.goto(path);
   await expect(page.locator('.v-data-table')).toBeVisible();
-  await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(keyword);
-  const wait = page.waitForResponse((res) => res.url().includes(`q=${keyword}`) && res.url().includes('/api/Admin/User'));
-  await page.locator('.search-bar').getByRole('button', { name: '搜索', exact: true }).click();
-  await wait;
 }
 
 test.describe('列表 ItemType 渲染', () => {
@@ -38,14 +35,14 @@ test.describe('列表 ItemType 渲染', () => {
     const item = await createUserApi(ctx, name, { Sex: 1, Enable: true, RoleIds: '3' });
     created.push(`/api/Admin/User/${item.id}`);
 
-    await searchUser(page, name);
+    await gotoList(page, '/Admin/User');
     const row = page.locator('.v-data-table tbody tr', { hasText: name }).first();
     await expect(row).toBeVisible();
 
     // 文本
     await expect(row).toContainText(name);
-    // 布尔 Enable
-    await expect(await cellByHeader(page, row, '启用')).toHaveText('是');
+    // 布尔 Enable 在列表里是行内开关（新版元数据带启用切换）
+    await expect((await cellByHeader(page, row, '启用')).locator('input[type="checkbox"]')).toBeChecked();
     // 枚举 Sex（SexKinds 字典）
     await expect(await cellByHeader(page, row, '性别')).toHaveText('男');
     // 关联 mapField（RoleName -> RoleId）
@@ -61,7 +58,7 @@ test.describe('列表 ItemType 渲染', () => {
     const item = await createUserApi(ctx, name, { Logins: 1234 });
     created.push(`/api/Admin/User/${item.id}`);
 
-    await searchUser(page, name);
+    await gotoList(page, '/Admin/User');
     const row = page.locator('.v-data-table tbody tr', { hasText: name }).first();
     const cell = await cellByHeader(page, row, '登录次数');
     await expect(cell).toHaveText('1,234');
@@ -77,12 +74,7 @@ test.describe('列表 ItemType 渲染', () => {
     const item = await createParameterApi(ctx, name);
     created.push(`/api/Admin/Parameter/${item.id}`);
 
-    await page.goto('/Admin/Parameter');
-    await expect(page.locator('.v-data-table')).toBeVisible();
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
-    const wait = page.waitForResponse((res) => res.url().includes(`q=${name}`) && res.url().includes('/api/Admin/Parameter'));
-    await page.locator('.search-bar').getByRole('button', { name: '搜索', exact: true }).click();
-    await wait;
+    await gotoList(page, '/Admin/Parameter');
 
     const row = page.locator('.v-data-table tbody tr', { hasText: name }).first();
     const cell = await cellByHeader(page, row, '更新时间');
@@ -102,12 +94,7 @@ test.describe('列表 ItemType 渲染', () => {
       .toBeGreaterThan(0);
 
     // 审计日志为 html ItemType，且 TraceId 列是超链接
-    await page.goto('/Admin/Log');
-    await expect(page.locator('.v-data-table')).toBeVisible();
-    await page.locator('.search-bar').getByPlaceholder('请输入关键字').fill(name);
-    const wait = page.waitForResponse((res) => res.url().includes(`q=${name}`) && res.url().includes('/api/Admin/Log'));
-    await page.locator('.search-bar').getByRole('button', { name: '搜索', exact: true }).click();
-    await wait;
+    await gotoList(page, '/Admin/Log');
 
     const row = page.locator('.v-data-table tbody tr', { hasText: name }).first();
     await expect(row).toBeVisible();

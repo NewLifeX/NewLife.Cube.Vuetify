@@ -32,7 +32,7 @@ test.describe('认证与会话', () => {
   test('密码登录成功进入工作台并加载菜单', async ({ page }) => {
     await login(page);
     await page.waitForURL('**/home');
-    await expect(page.getByText(/(早上好|中午好|下午好|晚上好)/)).toBeVisible();
+    await expect(page.getByText(/(早上好|中午好|下午好|晚上好|夜深了)/)).toBeVisible();
     const drawer = page.locator('.v-navigation-drawer.app-sider');
     await expect(drawer.getByText('系统管理', { exact: true })).toBeVisible();
     await openMenuGroup(page, '系统管理');
