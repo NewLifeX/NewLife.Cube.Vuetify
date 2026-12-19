@@ -13,7 +13,7 @@ test.describe('账号中心', () => {
 
   test('安全设置页展示改密、MFA 与注销入口', async ({ page }) => {
     await page.goto('/account/security');
-    await expect(page.getByText('账号安全', { exact: true })).toBeVisible();
+    await expect(page.getByText('账号安全', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('修改密码', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('二步验证（MFA）', { exact: true })).toBeVisible();
     await expect(page.getByText('第三方账号绑定', { exact: true })).toBeVisible();

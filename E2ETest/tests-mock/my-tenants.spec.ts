@@ -416,7 +416,7 @@ test.describe('SPA-12 我的租户页', () => {
     const userMenu = page.locator('.v-overlay--active .v-list-item');
     await expect(userMenu.filter({ hasText: '个人中心' })).toHaveCount(1);
     await expect(userMenu.filter({ hasText: '我的租户' })).toHaveCount(0);
-    await expect(page.locator('.account-nav').getByText('我的租户')).toHaveCount(1); // 当前页自身的标签，非多租户站点不会出现在其他页面
+    await expect(page.locator('.user-nav').getByText('我的租户')).toHaveCount(1); // 当前页自身的标签，非多租户站点不会出现在其他页面
     expect(state.unexpected).toEqual([]);
   });
 });
