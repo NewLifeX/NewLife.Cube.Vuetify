@@ -1,15 +1,14 @@
 /**
  * README 界面截图采集脚本（Vuetify）
  *
- * 用法：
- *   1. 构建前端：cd NewLife.Cube.Vuetify/web && pnpm build
- *   2. 构建宿主：dotnet build UserCenter/UserCenter.csproj（前端产物嵌入程序集）
- *   3. 启动示例站：Bin/UserCenter/UserCenter.exe --urls http://localhost:7122
- *   4. cd E2ETest && node screenshots/capture.mjs
+ * 用法（端口按分配值，两个语言都截）：
+ *   $env:SHOT_LANGS='zh-CN,en-US'; $env:E2E_BASE_URL='http://localhost:5210'
+ *   node screenshots/capture.mjs
  *
- * 产物：Doc/screenshots/{zh-CN,en-US}/*.png（桌面 1728×900，移动端 390×844；登录页按卡片裁剪）
+ * 前置：前端已 pnpm build 并 dotnet build，宿主已在 E2E_BASE_URL 启动。
+ * 产物：Doc/screenshots/{zh-CN,en-US}/*.png（桌面 1728×900，移动端 390×844；登录页按卡片裁剪）。
  * 演示数据通过 /api/Admin/User 写入（用户名 demo_ 前缀，截图后按返回主键清理）。
- * 页面正文以中文为主，英文目录复用中文截图。
+ * 每个语言独立上下文、独立登录并按 Accept-Language 取后端元数据；窗口内 UserNav（个人中心/用户详情）会出现在截图里。
  */
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
@@ -24,6 +23,62 @@ const LANG_KEY = 'cube.vuetify.lang';
 const THEME_KEY = 'cube.vuetify.theme';
 const DESKTOP = { width: 1728, height: 900 };
 const MOBILE = { width: 390, height: 844 };
+
+/** 截图语言：默认中英双语；调用方可用 SHOT_LANGS 显式指定，如 zh-CN,en-US */
+const LANGS = (process.env.SHOT_LANGS || 'zh-CN,en-US')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
+
+/** 各语言下脚本用到的界面词（其余字段标签均取后端 /meta，不在此硬编码） */
+const TEXT = {
+  'zh-CN': {
+    expand: '展开',
+    search: '搜索',
+    add: '新增',
+    cancel: '取消',
+    leave: '继续离开',
+    enable: /启用/,
+    yes: /^(是|Yes)$/,
+    aiPrompt: '分析当前用户数据',
+    aiAnswer: [
+      '## 用户数据概览',
+      '',
+      '当前列表共 **6** 名用户，平均年龄 29.2 岁，全部处于启用状态。',
+      '',
+      '| 指标 | 数值 |',
+      '| --- | --- |',
+      '| 用户总数 | 6 |',
+      '| 平均年龄 | 29.2 |',
+      '| 启用比例 | 100% |',
+      '',
+      '> 建议按角色与部门维度继续下钻，定位长期未登录账号。',
+    ].join('\n'),
+  },
+  'en-US': {
+    expand: 'Expand',
+    search: 'Search',
+    add: 'New',
+    cancel: 'Cancel',
+    leave: 'Leave',
+    enable: /Enabled|启用/,
+    yes: /^(是|Yes)$/,
+    aiPrompt: 'Analyze current user data',
+    aiAnswer: [
+      '## User data overview',
+      '',
+      'The current list contains **6** users with an average age of 29.2; all are enabled.',
+      '',
+      '| Metric | Value |',
+      '| --- | --- |',
+      '| Total users | 6 |',
+      '| Average age | 29.2 |',
+      '| Enabled ratio | 100% |',
+      '',
+      '> Drill down by role and department to find accounts that have not signed in for a long time.',
+    ].join('\n'),
+  },
+};
 
 const SEED_USERS = [
   { Name: 'demo_zhangming', DisplayName: '张明', Sex: 1, Age: 28, Mobile: '13800000001', Enable: true },
@@ -40,21 +95,11 @@ const COLUMN_PREFS = {
   order: ['Name', 'DisplayName', 'Sex', 'Mobile', 'RoleName', 'Enable'],
 };
 
-const AI_ANSWER = [
-  '## 用户数据概览',
-  '',
-  '当前列表共 **6** 名用户，平均年龄 29.2 岁，全部处于启用状态。',
-  '',
-  '| 指标 | 数值 |',
-  '| --- | --- |',
-  '| 用户总数 | 6 |',
-  '| 平均年龄 | 29.2 |',
-  '| 启用比例 | 100% |',
-  '',
-  '> 建议按角色与部门维度继续下钻，定位长期未登录账号。',
-].join('\n');
-
 const log = (...args) => console.log('[shots]', ...args);
+
+function textOf(lang) {
+  return TEXT[lang] ?? TEXT['zh-CN'];
+}
 
 async function settle(page, ms = 600) {
   await page.waitForLoadState('networkidle').catch(() => {});
@@ -183,12 +228,12 @@ async function restoreAi(page, state) {
   await page.request.put('/api/Admin/Cube', { data: { ...state.model, aiSwitch: false } }).catch(() => {});
 }
 
-async function mockAi(page) {
+async function mockAi(page, lang) {
   await page.route('**/Ai/AiChat', async (route) => {
     const events = [
       { type: 'tool_call_start', toolCallId: 't1', name: 'query_data' },
       { type: 'tool_call_done', toolCallId: 't1', name: 'query_data', result: '{"count":6}' },
-      { type: 'content_delta', content: AI_ANSWER },
+      { type: 'content_delta', content: textOf(lang).aiAnswer },
       { type: 'message_done' },
     ];
     await route.fulfill({
@@ -199,17 +244,30 @@ async function mockAi(page) {
   });
 }
 
-/** 关键字过滤出演示用户，避免示例库中的其它测试账号进入截图 */
-async function searchDemo(page) {
-  const keyword = page.getByPlaceholder('请输入关键字').first();
-  if (await keyword.isVisible().catch(() => false)) {
-    await keyword.fill('demo');
-    await page.getByRole('button', { name: '搜索', exact: true }).click();
-    await page
-      .waitForFunction(() => document.querySelectorAll('.v-data-table tbody tr').length >= 6, null, { timeout: 15000 })
-      .catch(() => {});
-    await page.waitForTimeout(800);
+/**
+ * 新版 /meta 不再下发 Q/keyword：改为「启用=是」过滤，本轮新建的 6 名演示用户都是启用状态，
+ * 与 admin 一起进入截图，示例库中其它停用/测试账号被过滤掉。
+ */
+async function filterDemo(page, lang) {
+  const copy = textOf(lang);
+  const expand = page.locator('.search-bar').getByRole('button', { name: copy.expand, exact: true });
+  if (await expand.isVisible().catch(() => false)) {
+    await expand.click();
+    await page.waitForTimeout(200);
   }
+  const enabled = page
+    .locator('.search-bar .v-input')
+    .filter({ hasText: copy.enable })
+    .first()
+    .locator('.v-field');
+  if (!(await enabled.isVisible().catch(() => false))) return;
+  await enabled.click();
+  await page.locator('.v-overlay--active').getByText(copy.yes).first().click();
+  await page.getByRole('button', { name: copy.search, exact: true }).click();
+  await page
+    .waitForFunction(() => document.querySelectorAll('.v-data-table tbody tr').length >= 6, null, { timeout: 15000 })
+    .catch(() => {});
+  await page.waitForTimeout(800);
 }
 
 /** 新增弹窗填入演示值（字段标签取后端 meta 显示名） */
@@ -229,8 +287,8 @@ async function fillDemoForm(page) {
   }
 }
 
-async function capture(browser) {
-  const lang = 'zh-CN';
+async function capture(browser, lang, demoIds) {
+  const copy = textOf(lang);
   const dir = path.join(OUT_ROOT, lang);
   fs.mkdirSync(dir, { recursive: true });
 
@@ -260,36 +318,47 @@ async function capture(browser) {
   await page.goto('/Admin/User');
   await page.locator('.v-data-table').waitFor({ timeout: 30000 });
   await settle(page, 700);
-  await searchDemo(page);
+  await filterDemo(page, lang);
   shots.push(await shot(page, dir, 'list'));
 
-  await page.getByRole('button', { name: '新增', exact: true }).first().click();
+  await page.getByRole('button', { name: copy.add, exact: true }).first().click();
   await page.locator('.form-dialog-card').waitFor({ timeout: 15000 });
   await settle(page, 500);
   await fillDemoForm(page);
   await settle(page, 600);
   shots.push(await shot(page, dir, 'form'));
-  await page.getByRole('button', { name: '取消', exact: true }).last().click();
+  await page.getByRole('button', { name: copy.cancel, exact: true }).last().click();
   await page.waitForTimeout(400);
-  const leave = page.getByRole('button', { name: '继续离开', exact: true });
+  const leave = page.getByRole('button', { name: copy.leave, exact: true });
   if (await leave.first().isVisible().catch(() => false)) await leave.first().click();
   await page.waitForTimeout(400);
 
+  // 个人中心：顶部 UserNav 本人账户上下文（资料 / 账号安全 / 我的租户）
   await page.goto('/account/profile');
   await page.locator('.cube-card').first().waitFor({ timeout: 30000 });
+  await page.locator('[data-testid="user-nav"]').waitFor({ timeout: 15000 });
   await settle(page, 900);
   shots.push(await shot(page, dir, 'user-center'));
 
-  await mockAi(page);
+  // 用户详情：管理员查看目标用户，顶部 UserNav 六项关联导航
+  if (demoIds.length) {
+    await page.goto(`/Admin/User/Detail?Id=${demoIds[0]}`);
+    await page.locator('[data-testid="user-detail-id"]').waitFor({ timeout: 30000 });
+    await settle(page, 900);
+    shots.push(await shot(page, dir, 'user-detail'));
+  }
+
+  await mockAi(page, lang);
   await page.goto('/Admin/User');
   await page.locator('.v-data-table').waitFor({ timeout: 30000 });
   await settle(page, 700);
-  await searchDemo(page);
+  await filterDemo(page, lang);
   await page.locator('.ai-fab').click();
   await page.locator('.ai-panel').waitFor({ timeout: 15000 });
-  await page.locator('.ai-input textarea').fill('分析当前用户数据');
+  await page.locator('.ai-input textarea').fill(copy.aiPrompt);
   await page.locator('.ai-send').click();
-  await page.locator('.ai-assistant-msg .ai-bubble').last().getByText('用户数据概览').waitFor({ timeout: 15000 });
+  const answerLead = lang === 'en-US' ? 'User data overview' : '用户数据概览';
+  await page.locator('.ai-assistant-msg .ai-bubble').last().getByText(answerLead).waitFor({ timeout: 15000 });
   await page.mouse.move(0, 0);
   await settle(page, 800);
   shots.push(await shot(page, dir, 'ai-assistant'));
@@ -333,18 +402,6 @@ async function capture(browser) {
   return shots;
 }
 
-/** 英文目录复用中文截图（页面正文以中文为主） */
-function copyToEnglish() {
-  const zh = path.join(OUT_ROOT, 'zh-CN');
-  const en = path.join(OUT_ROOT, 'en-US');
-  fs.mkdirSync(en, { recursive: true });
-  for (const file of fs.readdirSync(zh)) {
-    if (!file.endsWith('.png')) continue;
-    fs.copyFileSync(path.join(zh, file), path.join(en, file));
-  }
-  log('en-US 复用中文截图（页面正文以中文为主）');
-}
-
 (async () => {
   const browser = await chromium.launch();
   const all = [];
@@ -366,8 +423,10 @@ function copyToEnglish() {
     aiState = await enableAi(setupPage);
     seededIds = await seed(setupPage);
 
-    all.push(...(await capture(browser)));
-    copyToEnglish();
+    for (const lang of LANGS) {
+      log(`开始采集 ${lang}`);
+      all.push(...(await capture(browser, lang, seededIds)));
+    }
   } finally {
     if (setupPage) {
       if (seededIds.length) await cleanup(setupPage, seededIds);
@@ -377,7 +436,7 @@ function copyToEnglish() {
     await browser.close();
   }
   const total = all.reduce((sum, s) => sum + s.size, 0);
-  log(`完成：${all.length} 张，合计 ${(total / 1024 / 1024).toFixed(2)} MB`);
+  log(`完成：${all.length} 张（${LANGS.join('/')}），合计 ${(total / 1024 / 1024).toFixed(2)} MB`);
 })().catch((err) => {
   console.error('[shots] 失败：', err);
   process.exit(1);

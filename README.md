@@ -12,7 +12,7 @@
 
 The **Vuetify skin** for the third-generation Web API front end of Cube (NewLife.Cube), delivered as a standalone NuGet package and repository. Built with **Vue 3 + Vuetify 3 + Vite 6**, it renders metadata-driven lists and forms and follows the Cube skin design specification.
 
-**Contents**: [Highlights](#highlights) · [Documentation](#documentation) · [Quick Start](#quick-start) · [Local Development](#local-development) · [Build and Test](#build-and-test) · [Release](#release) · [Related repositories](#related-repositories) · [Ecosystem Map](#ecosystem-map) · [Team](#team) · [License](#license)
+**Contents**: [Highlights](#highlights) · [Screenshots](#screenshots) · [Documentation](#documentation) · [Quick Start](#quick-start) · [Local Development](#local-development) · [Build and Test](#build-and-test) · [Release](#release) · [Related repositories](#related-repositories) · [Ecosystem Map](#ecosystem-map) · [Team](#team) · [License](#license)
 
 ## Highlights
 
@@ -21,7 +21,24 @@ The **Vuetify skin** for the third-generation Web API front end of Cube (NewLife
 - Shared npm core: uses `@newlifex/cube` for API, page logic, field mapping and auth; the framework-agnostic core is shared by all Cube skins.
 - Skin switching: Cube auto-discovers referenced skin packages; switch with the `SpaSkin` setting.
 - Feature parity with Cube.Vue / Cube.React: sign-in (captcha, MFA, tenant, OAuth), registration, password recovery, account activation, workbench, account center (profile/security), tree tables, column settings, import/export, developer actions, menu search, multi-tab navigation, theming and UI language.
+- User navigation: a shared `UserNav` strip for the signed-in account (profile / account security / my tenants) and — for system administrators — for a target user (profile details, linked accounts, tokens, OAuth logs, operation logs, notification records), with loading / missing-target fallbacks, keyboard focus and horizontal scrolling on narrow screens.
 - Two test layers: Vitest for utility modules, Playwright for sign-in, navigation, entity CRUD, config pages, permissions, account center and list enhancements.
+
+## Screenshots
+
+Screens captured from the bundled UserCenter demo site in English (`Doc/screenshots/en-US/`) and Simplified Chinese (`Doc/screenshots/zh-CN/`). The account and user-detail screens show the `UserNav` strip in its two contexts.
+
+| Workbench | User list |
+| --- | --- |
+| ![Workbench](Doc/screenshots/en-US/workbench.png) | ![User list](Doc/screenshots/en-US/list.png) |
+| **User center — account UserNav** | **User details — admin target-user UserNav** |
+| ![User center](Doc/screenshots/en-US/user-center.png) | ![User details](Doc/screenshots/en-US/user-detail.png) |
+| **Login** | **Form** |
+| ![Login](Doc/screenshots/en-US/login.png) | ![Form](Doc/screenshots/en-US/form.png) |
+| **AI assistant** | |
+| ![AI assistant](Doc/screenshots/en-US/ai-assistant.png) | |
+| **Dark theme** | **Mobile** |
+| ![Dark theme](Doc/screenshots/en-US/dark.png) | ![Mobile](Doc/screenshots/en-US/mobile.png) |
 
 ## Documentation
 
