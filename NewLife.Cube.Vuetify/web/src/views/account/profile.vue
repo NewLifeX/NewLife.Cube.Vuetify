@@ -7,7 +7,6 @@
         <v-btn variant="text" @click="router.push('/home')">{{ t('返回首页') }}</v-btn>
         <v-btn color="primary" :loading="saving" @click="save">{{ t('保存') }}</v-btn>
       </v-card-title>
-      <AccountNav />
       <v-card-text>
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
 
@@ -136,7 +135,6 @@ import { useRouter } from 'vue-router';
 import type { UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { useUserStore } from '@/stores/user';
-import AccountNav from '@/components/AccountNav.vue';
 import { formatDateTime } from '@/utils/format';
 import { t } from '@/i18n';
 import {

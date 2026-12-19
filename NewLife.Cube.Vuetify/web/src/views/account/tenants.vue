@@ -7,7 +7,6 @@
         <v-btn variant="text" @click="router.push('/account/profile')">{{ t('个人资料') }}</v-btn>
         <v-btn variant="outlined" prepend-icon="mdi-refresh" :disabled="loading || switchingId !== null || tenantSwitching" @click="load">{{ t('刷新') }}</v-btn>
       </v-card-title>
-      <AccountNav />
       <v-card-text>
         <p class="cube-caption mb-3">{{ t('查看你加入的全部租户，包含停用与不可切换项') }}</p>
 
@@ -138,7 +137,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import AccountNav from '@/components/AccountNav.vue';
 import { t } from '@/i18n';
 import {
   canReturnToAdminConsole,

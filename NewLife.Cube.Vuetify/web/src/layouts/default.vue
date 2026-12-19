@@ -176,6 +176,8 @@
             </v-list>
           </v-menu>
         </div>
+        <!-- 用户导航：本人账户 / 管理员查看目标用户；无上下文时不渲染，页面无需重复放置 -->
+        <UserNav />
         <router-view />
       </div>
     </v-main>
@@ -236,6 +238,7 @@ import {
   type TabItem,
 } from '@newlifex/cube';
 import MenuTree from '@/components/MenuTree.vue';
+import UserNav from '@/components/UserNav.vue';
 import LanguageSwitch from '@/components/LanguageSwitch.vue';
 import NotifyBell from '@/components/NotifyBell.vue';
 import AiAssistant from '@/components/AiAssistant.vue';

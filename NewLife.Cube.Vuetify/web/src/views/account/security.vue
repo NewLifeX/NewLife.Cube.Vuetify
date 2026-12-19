@@ -4,7 +4,6 @@
       <v-col cols="12">
         <v-card>
           <v-card-title>{{ t('账号安全') }}</v-card-title>
-          <AccountNav />
           <v-card-text>
             <v-row density="compact">
               <v-col cols="12" sm="6">
@@ -196,7 +195,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { BindsResult, LoginConfig, UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
-import AccountNav from '@/components/AccountNav.vue';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
 import { t } from '@/i18n';
 import { toast } from '@/utils/toast';
