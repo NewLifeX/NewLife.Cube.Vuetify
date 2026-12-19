@@ -2,6 +2,20 @@
   <v-container class="security-page">
     <v-row density="compact">
       <v-col cols="12">
+        <v-card class="security-posture">
+          <v-card-text class="d-flex flex-wrap align-center ga-4">
+            <v-progress-circular :model-value="securityScore" :size="64" :width="6" color="primary" :aria-label="t('安全评分')">
+              <span class="text-title-medium">{{ securityScore }}</span>
+            </v-progress-circular>
+            <div class="grow min-width-0">
+              <div class="text-title-medium">{{ t('安全状态') }} · {{ securityScore }} / 100</div>
+              <div class="cube-caption mt-1">{{ securitySummary }}</div>
+            </div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12">
         <v-card>
           <v-card-title>{{ t('账号安全') }}</v-card-title>
           <v-card-text>
@@ -76,7 +90,48 @@
                 <v-text-field v-model="passwordForm.newPassword2" :label="t('确认新密码')" type="password" variant="outlined" density="comfortable" />
               </v-col>
             </v-row>
+            <div v-if="passwordForm.newPassword" class="password-strength mb-3">
+              <span class="cube-caption">{{ t('密码强度') }}</span>
+              <v-progress-linear :model-value="passwordStrength * 25" :color="passwordStrengthColor" height="6" rounded class="password-strength__bar" />
+              <span class="cube-caption">{{ passwordStrengthLabel }}</span>
+            </div>
             <v-btn color="primary" :loading="changing" @click="changePassword">{{ t('修改密码') }}</v-btn>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12">
+        <v-card>
+          <v-card-title>{{ t('登录信息') }}</v-card-title>
+          <v-card-text>
+            <v-row density="compact">
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('在线状态') }}</div>
+                <v-chip size="small" :color="profile?.online ? 'success' : 'default'" variant="tonal" class="mt-1">
+                  {{ profile?.online ? t('在线') : t('离线') }}
+                </v-chip>
+              </v-col>
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('登录次数') }}</div>
+                <div class="cube-tabular">{{ profile?.logins ?? '-' }}</div>
+              </v-col>
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('上次登录') }}</div>
+                <div>{{ formatDateTime(profile?.lastLogin, true) || '-' }}</div>
+              </v-col>
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('登录地址') }}</div>
+                <div class="cube-mono">{{ profile?.lastLoginIP || '-' }}</div>
+              </v-col>
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('注册时间') }}</div>
+                <div>{{ formatDateTime(profile?.registerTime, true) || '-' }}</div>
+              </v-col>
+              <v-col cols="6" sm="3">
+                <div class="cube-caption">{{ t('注册IP') }}</div>
+                <div class="cube-mono">{{ registerIp || '-' }}</div>
+              </v-col>
+            </v-row>
           </v-card-text>
         </v-card>
       </v-col>
@@ -196,6 +251,8 @@ import { useRouter } from 'vue-router';
 import type { BindsResult, LoginConfig, UserInfo } from '@newlifex/cube';
 import cubeApi from '@/api';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
+import { formatDateTime } from '@/utils/format';
+import { computeSecurityScore, scorePasswordStrength } from '@/utils/securityPosture';
 import { t } from '@/i18n';
 import { toast } from '@/utils/toast';
 
@@ -229,6 +286,35 @@ const mfaQrCodeUri = ref('');
 const mfaCode = ref('');
 const mfaActivating = ref(false);
 const mfaDisabling = ref(false);
+
+// 安全状态（v2.0）：评分只由真实保护状态派生；密码强度只做展示，不改变提交校验
+const securityScore = computed(() =>
+  computeSecurityScore({
+    enable: profile.value?.enable === true,
+    mailVerified: profile.value?.mailVerified === true,
+    mobileVerified: profile.value?.mobileVerified === true,
+    mfaEnabled: mfaEnabled.value,
+    mfaAvailable: mfaAvailable.value,
+  }),
+);
+const securitySummary = computed(() => {
+  const current = profile.value;
+  if (!current) return '';
+  const items = [
+    `${t('邮箱')}: ${current.mailVerified ? t('已验证') : t('未验证')}`,
+    `${t('手机')}: ${current.mobileVerified ? t('已验证') : t('未验证')}`,
+  ];
+  if (mfaAvailable.value) items.push(`${t('二步验证（MFA）')}: ${mfaEnabled.value ? t('已开启') : t('未开启')}`);
+  return items.join(' · ');
+});
+const passwordStrength = computed(() => scorePasswordStrength(passwordForm.newPassword));
+const passwordStrengthLabel = computed(() => t(['', '弱', '一般', '强', '很强'][passwordStrength.value] || '弱'));
+const passwordStrengthColor = computed(() => ['', 'error', 'warning', 'success', 'success'][passwordStrength.value] || 'error');
+/** 注册 IP 不在共享 UserInfo 类型里；旧后端/部分账号未返回时显示占位符 */
+const registerIp = computed(() => {
+  const current = profile.value as (UserInfo & { registerIP?: string }) | null;
+  return current?.registerIP || '';
+});
 
 // 第三方绑定
 const binds = ref<BindsResult | null>(null);
@@ -469,5 +555,19 @@ onBeforeUnmount(() => {
 }
 .text-break {
   word-break: break-all;
+}
+.password-strength {
+  display: flex;
+  align-items: center;
+  gap: var(--cube-sp-2);
+  flex-wrap: wrap;
+}
+.password-strength__bar {
+  max-width: 200px;
+  min-width: 120px;
+  flex: 1 1 140px;
+}
+.min-width-0 {
+  min-width: 0;
 }
 </style>
