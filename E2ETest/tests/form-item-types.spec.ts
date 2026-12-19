@@ -38,9 +38,9 @@ test.describe('表单 ItemType 与校验', () => {
     await expect(avatar.getByRole('button', { name: '上传', exact: true })).toBeVisible();
     // 日期
     await expect(formField(dialog, '生日').locator('input[type="date"]')).toBeAttached();
-    // 枚举下拉（性别）与数据源单选（角色）
+    // 枚举下拉（性别）与映射型主角色（新版元数据为 field-map）
     await expect(formField(dialog, '性别').locator('.v-select')).toBeVisible();
-    await expect(formField(dialog, '角色').locator('.v-select')).toBeVisible();
+    await expect(formField(dialog, '角色').locator('.field-map')).toBeVisible();
     // 数据源多选（角色组）
     const roleIds = formField(dialog, '角色组').locator('.v-select');
     await roleIds.click();

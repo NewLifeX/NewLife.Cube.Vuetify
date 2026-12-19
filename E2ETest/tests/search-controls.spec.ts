@@ -150,7 +150,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     expect((json.data ?? []).map((row: Record<string, unknown>) => row.name)).toContain(name);
     expect((json.data ?? []).every((row: Record<string, unknown>) => row.enable === false)).toBe(true);
     await expect(page.locator('.v-data-table tbody tr', { hasText: name })).toBeVisible();
-    const filteredRows = await page.locator('.v-data-table tbody tr').count();
 
     const reset = page.waitForResponse(
       (res) =>
@@ -159,8 +158,9 @@ test.describe('搜索区控件（真实 /meta）', () => {
         res.request().method() === 'GET',
     );
     await page.locator('.search-bar').getByRole('button', { name: '重置', exact: true }).click();
-    await reset;
-    await expect.poll(async () => page.locator('.v-data-table tbody tr').count()).toBeGreaterThan(filteredRows);
+    const resetJson = await (await reset).json();
+    expect(resetJson.page.totalCount).toBeGreaterThan(json.page.totalCount);
+    await expect(page.locator('.v-data-table tbody tr').first()).toBeVisible();
   });
 
   test('日期区间提交 dtStart/dtEnd 并包含新建记录', async ({ page }) => {
