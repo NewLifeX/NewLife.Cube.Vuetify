@@ -97,6 +97,32 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/account/security.vue'),
         meta: { title: '安全设置' },
       },
+      {
+        // 用户详情：管理员查看指定用户；兼容 /Detail?Id={id} 与 /Detail/{id}
+        path: 'Admin/User/Detail',
+        name: 'UserDetail',
+        component: () => import('@/views/admin/user-detail.vue'),
+        meta: { title: '用户详情' },
+      },
+      {
+        path: 'Admin/User/Detail/:id',
+        name: 'UserDetailById',
+        component: () => import('@/views/admin/user-detail.vue'),
+        meta: { title: '用户详情' },
+      },
+      {
+        // 编辑入口沿用同一详情页（UserNav 的「资料详情」在 Edit 路径保持激活）
+        path: 'Admin/User/Edit',
+        name: 'UserEdit',
+        component: () => import('@/views/admin/user-detail.vue'),
+        meta: { title: '用户详情' },
+      },
+      {
+        path: 'Admin/User/Edit/:id',
+        name: 'UserEditById',
+        component: () => import('@/views/admin/user-detail.vue'),
+        meta: { title: '用户详情' },
+      },
       // 系统特殊页（H-02 ~ H-06）：必须早于 :type+ 通配
       {
         // SPA-63r 成员管理专用页：成员列表 + 按用户模糊搜索加入 + 启停/移除（不走通用动态页）

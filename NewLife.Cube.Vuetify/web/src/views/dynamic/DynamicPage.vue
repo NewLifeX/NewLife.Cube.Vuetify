@@ -218,6 +218,16 @@
           </template>
           <template #item.actions="{ item }">
             <div class="d-flex justify-end">
+              <v-btn
+                v-if="isUserList"
+                size="small"
+                variant="text"
+                class="action-user-detail"
+                :to="userDetailPath(item)"
+                @click.stop
+              >
+                {{ t('用户详情') }}
+              </v-btn>
               <v-btn size="small" variant="text" @click="openDetail(item)">{{ t('详情') }}</v-btn>
               <v-btn v-if="showEdit" size="small" variant="text" class="action-edit" @click="openEdit(item)">{{ t('编辑') }}</v-btn>
               <v-btn v-if="showDelete && !isDeletedRow(item)" size="small" variant="text" color="error" @click="confirmDelete(item)">{{ t('删除') }}</v-btn>
@@ -549,6 +559,7 @@ import { CHINA_MAP_NAME, loadChinaGeoJson } from '@/utils/chinaMap';
 import { chartsNeedMap, prepareChartOption, type ChartOption } from '@/utils/listChart';
 import { createChartRenderer, type ChartInstanceLike } from '@/utils/chartRender';
 import { buildQueryDefaults } from '@/utils/queryDefaults';
+import { resolveUserListQuery } from '@/utils/userNav';
 import { cellClampStyle, resolveFixedColumnWidth, shouldClampColumn, usesFluidColumn } from '@/utils/columnWidth';
 import { auditColumnWidth, auditFieldOrder, isAuditList } from '@/utils/pagePurpose';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
@@ -560,6 +571,13 @@ import { t } from '@/i18n';
 const route = useRoute();
 const userStore = useUserStore();
 const typePath = computed(() => '/' + ((route.params.type as string[]) || []).join('/'));
+/** 用户列表额外提供「用户详情」入口，便于进入带 UserNav 的目标用户上下文。 */
+const isUserList = computed(() => typePath.value.toLowerCase() === '/admin/user');
+
+function userDetailPath(item: Record<string, unknown>): string {
+  const id = readRowId(item);
+  return id == null ? '/Admin/User' : `/Admin/User/Detail?Id=${encodeURIComponent(String(id))}`;
+}
 /** 列表页头：当前菜单名 + 菜单描述（空描述隐藏） */
 const pageHeader = computed(() => resolveListPageHeader(userStore.menus ?? [], route.path));
 
@@ -1116,6 +1134,7 @@ async function loadMeta() {
     }
 
     await logic.loadFields(typePath.value);
+    applySearchQueryDefaults();
     installColumnPrefs();
     await loadChartData();
     await loadData();
@@ -1339,6 +1358,22 @@ function applyAddQueryDefaults() {
     route.query as Record<string, unknown>,
   );
   for (const [key, value] of Object.entries(patch)) formData[key] = value;
+}
+
+/**
+ * 用户上下文深链（?userId=…&channel=InApp）预填搜索条件。
+ *
+ * 只允许用户相关列表页消费；字段名按 /meta 返回的实际名字大小写不敏感对齐。
+ * 例如 /Admin/UserConnect?userId=5 会预填 UserId 并随列表请求发送。
+ */
+function applySearchQueryDefaults() {
+  const params = resolveUserListQuery(typePath.value, route.query as Record<string, unknown>);
+  if (!Object.keys(params).length) return;
+  const patch = buildQueryDefaults(
+    state.searchFields.map((mapping) => mapping.field?.name ?? ''),
+    params,
+  );
+  for (const [key, value] of Object.entries(patch)) searchForm[key] = value;
 }
 
 function openEdit(row: Record<string, unknown>) {
