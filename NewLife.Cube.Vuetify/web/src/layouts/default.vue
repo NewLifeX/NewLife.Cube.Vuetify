@@ -151,7 +151,7 @@
     <v-main>
       <div class="app-content">
         <!-- 多标签（B-05） -->
-        <div v-if="tabs.length > 1" class="tab-strip">
+        <div v-if="tabs.length" class="tab-strip" role="tablist" :aria-label="t('多标签页')">
           <v-chip
             v-for="tab in tabs"
             :key="tab.id"
@@ -159,9 +159,15 @@
             :variant="tab.id === activeTabId ? 'flat' : 'tonal'"
             size="small"
             :closable="tab.closable"
+            role="tab"
+            :aria-selected="tab.id === activeTabId"
+            aria-haspopup="menu"
+            tabindex="0"
             class="tab-chip"
             @click="activateTab(tab)"
             @click:close="closeTabAndNavigate(tab.id)"
+            @keydown="onTabKeydown($event, tab)"
+            @contextmenu="openTabMenu($event, tab)"
           >
             {{ tab.title }}
           </v-chip>
@@ -170,15 +176,34 @@
               <v-btn v-bind="props" variant="text" size="small" :title="t('更多')">{{ t('更多') }}</v-btn>
             </template>
             <v-list density="compact">
-              <v-list-item prepend-icon="mdi-refresh" :title="t('刷新')" @click="refreshPage" />
-              <v-list-item prepend-icon="mdi-close-box-multiple-outline" :title="t('关闭其它')" @click="closeOthers" />
-              <v-list-item prepend-icon="mdi-close-box-outline" :title="t('关闭全部')" @click="closeAll" />
+              <v-list-item prepend-icon="mdi-refresh" :title="t('刷新当前')" @click="refreshPage" />
+              <v-list-item
+                prepend-icon="mdi-close-box-outline"
+                :title="t('关闭当前')"
+                :disabled="!activeTabMenuState.close"
+                @click="closeActiveTab"
+              />
+              <v-list-item
+                prepend-icon="mdi-close-box-multiple-outline"
+                :title="t('关闭其它')"
+                :disabled="!activeTabMenuState.closeOthers"
+                @click="closeOthers"
+              />
+              <v-list-item
+                prepend-icon="mdi-close-box-multiple"
+                :title="t('关闭全部')"
+                :disabled="!activeTabMenuState.closeAll"
+                @click="closeAll"
+              />
             </v-list>
           </v-menu>
         </div>
+        <TabContextMenu ref="tabMenu" :tabs="tabs" @select="handleTabMenu" />
         <!-- 用户导航：本人账户 / 管理员查看目标用户；无上下文时不渲染，页面无需重复放置 -->
         <UserNav />
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <component :is="Component" :key="refreshVersion" />
+        </router-view>
       </div>
     </v-main>
 
@@ -242,6 +267,7 @@ import UserNav from '@/components/UserNav.vue';
 import LanguageSwitch from '@/components/LanguageSwitch.vue';
 import NotifyBell from '@/components/NotifyBell.vue';
 import AiAssistant from '@/components/AiAssistant.vue';
+import TabContextMenu from '@/components/TabContextMenu.vue';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import {
@@ -256,6 +282,7 @@ import { buildSwitcherOptions, isUnauthorizedError, tenantErrorMessage } from '@
 import { switchTenant as switchTenantRequest } from '@/utils/tenantApi';
 import { tenantSwitching, TenantSwitchBusyError } from '@/utils/tenantSwitchLock';
 import { toast } from '@/utils/toast';
+import { getTabMenuState, type TabMenuAction } from '@/utils/tabMenu';
 import { t } from '@/i18n';
 
 const route = useRoute();
@@ -270,6 +297,9 @@ const logoInitial = computed(() => (siteName.value || t('魔')).charAt(0));
 // ── 多标签页（B-05） ──
 const tabs = ref<TabItem[]>([]);
 const activeTabId = ref('');
+/** 路由视图的刷新计数；递增后只重建当前页面，不整页刷新 */
+const refreshVersion = ref(0);
+const tabMenu = ref<InstanceType<typeof TabContextMenu> | null>(null);
 // 会话级恢复：刷新页面保留，关闭浏览器即清理
 const TABS_KEY = 'cube.vuetify.tabs';
 
@@ -327,6 +357,23 @@ function activateTab(tab: TabItem) {
   void router.push(tab.fullPath);
 }
 
+function openTabMenu(event: MouseEvent | KeyboardEvent, tab: TabItem) {
+  void tabMenu.value?.open(event, tab);
+}
+
+function onTabKeydown(event: KeyboardEvent, tab: TabItem) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault();
+    void tabMenu.value?.open(event, tab);
+    return;
+  }
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    activateTab(tab);
+  }
+}
+
 function closeTabAndNavigate(id: string) {
   const result = closeTab(tabs.value, id, activeTabId.value);
   tabs.value = result.tabs;
@@ -338,23 +385,75 @@ function closeTabAndNavigate(id: string) {
   }
 }
 
-function closeOthers() {
-  tabs.value = closeOtherTabs(tabs.value, activeTabId.value);
+const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) ?? null);
+const activeTabMenuState = computed(() => getTabMenuState(tabs.value, activeTabId.value));
+
+async function navigateFromTabMenu(fullPath: string) {
+  try {
+    await router.push(fullPath);
+  } catch {
+    // 导航被取消时保持当前页面，菜单动作已执行的状态不回滚。
+  }
+}
+
+async function handleTabMenu(action: TabMenuAction, tab: TabItem) {
+  const wasActive = activeTabId.value === tab.id;
+
+  if (action === 'refresh') {
+    if (!wasActive) await navigateFromTabMenu(tab.fullPath);
+    refreshVersion.value += 1;
+    return;
+  }
+
+  if (action === 'close') {
+    const result = closeTab(tabs.value, tab.id, activeTabId.value);
+    tabs.value = result.tabs;
+    saveTabs();
+    if (!wasActive) return;
+    const next =
+      (result.nextActiveId ? tabs.value.find((item) => item.id === result.nextActiveId) : undefined) ??
+      tabs.value[0];
+    if (!next) return;
+    activeTabId.value = next.id;
+    await navigateFromTabMenu(next.fullPath);
+    return;
+  }
+
+  if (action === 'closeOthers') {
+    tabs.value = closeOtherTabs(tabs.value, tab.id);
+    saveTabs();
+    if (!wasActive || !tabs.value.some((item) => item.id === activeTabId.value)) {
+      activeTabId.value = tab.id;
+      await navigateFromTabMenu(tab.fullPath);
+    }
+    return;
+  }
+
+  tabs.value = closeAllTabs(tabs.value);
   saveTabs();
+  const home = tabs.value.find((item) => !item.closable) ?? tabs.value[0];
+  if (!home) return;
+  activeTabId.value = home.id;
+  await navigateFromTabMenu(home.fullPath);
+}
+
+function closeActiveTab() {
+  const tab = activeTab.value;
+  if (tab) void handleTabMenu('close', tab);
+}
+
+function closeOthers() {
+  const tab = activeTab.value;
+  if (tab) void handleTabMenu('closeOthers', tab);
 }
 
 function closeAll() {
-  tabs.value = closeAllTabs(tabs.value);
-  const home = tabs.value[0];
-  if (home) {
-    activeTabId.value = home.id;
-    void router.push(home.fullPath);
-  }
-  saveTabs();
+  const tab = activeTab.value;
+  if (tab) void handleTabMenu('closeAll', tab);
 }
 
 function refreshPage() {
-  window.location.reload();
+  refreshVersion.value += 1;
 }
 
 // ── 菜单与面包屑（B-02） ──

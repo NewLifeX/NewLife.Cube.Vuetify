@@ -48,6 +48,144 @@ test.describe('导航与布局交互', () => {
     await expect(page.locator('.v-data-table')).toBeVisible();
   });
 
+  test('标签右键菜单按目标显示可用动作并保护固定首页', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    const tabs = page.locator('.tab-strip [role="tab"]');
+    await expect(tabs).toHaveCount(2);
+
+    await tabs.filter({ hasText: '首页' }).click({ button: 'right' });
+    const menu = page.locator('.v-overlay--active .tab-context-list');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: '刷新当前', exact: true })).toBeEnabled();
+    await expect(menu.getByRole('menuitem', { name: '关闭当前', exact: true })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: '关闭其它', exact: true })).toBeEnabled();
+    await expect(menu.getByRole('menuitem', { name: '关闭全部', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.v-overlay--active .tab-context-list')).toHaveCount(0);
+
+    // 仅剩首页时关闭类动作全部置灰
+    await tabs.filter({ hasText: '用户' }).locator('.v-chip__close').click();
+    await page.waitForURL('**/home');
+    await expect(tabs).toHaveCount(1);
+    await tabs.first().click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: '关闭当前', exact: true })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: '关闭其它', exact: true })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: '关闭全部', exact: true })).toBeDisabled();
+  });
+
+  test('非激活标签右键关闭其他并切换，关闭当前不移除激活页', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await clickMenu(page, '系统管理', '部门');
+    await page.waitForURL('**/Admin/Department');
+
+    const tabs = page.locator('.tab-strip [role="tab"]');
+    const menu = page.locator('.v-overlay--active .tab-context-list');
+    await tabs.filter({ hasText: '用户' }).click();
+    await page.waitForURL('**/Admin/User');
+
+    // 右键目标是非激活的「部门」：关闭其他会保留首页与部门，并切到部门
+    await tabs.filter({ hasText: '部门' }).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: '关闭其它', exact: true }).click();
+    await page.waitForURL('**/Admin/Department');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.filter({ hasText: '部门' })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.filter({ hasText: '用户' })).toHaveCount(0);
+
+    // 重新打开用户页，再关闭非激活的首页应被菜单禁用（首页固定）
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await tabs.filter({ hasText: '部门' }).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: '关闭当前', exact: true }).click();
+    await expect(tabs).toHaveCount(2); // 首页 + 用户；部门已关闭
+    await expect(page).toHaveURL(/\/Admin\/User$/);
+    await expect(tabs.filter({ hasText: '用户' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('页签右键刷新局部重建当前页并重拉数据，不整页刷新', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await expect(page.locator('.v-data-table')).toBeVisible();
+    await page.evaluate(() => ((window as unknown as { __tabRefreshMarker?: string }).__tabRefreshMarker = 'kept'));
+
+    const refreshed = page.waitForResponse(
+      (res) => res.url().includes('/api/Admin/User') && res.request().method() === 'GET' && !res.url().includes('/export'),
+    );
+    await page.locator('.tab-strip [role="tab"]').filter({ hasText: '用户' }).click({ button: 'right' });
+    await page.locator('.v-overlay--active .tab-context-list').getByRole('menuitem', { name: '刷新当前', exact: true }).click();
+    await refreshed;
+    await expect(page.locator('.v-data-table')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __tabRefreshMarker?: string }).__tabRefreshMarker)).toBe('kept');
+  });
+
+  test('刷新非激活标签会切换目标页并保留会话，键盘可打开菜单和切换标签', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await clickMenu(page, '系统管理', '部门');
+    await page.waitForURL('**/Admin/Department');
+    const tabs = page.locator('.tab-strip [role="tab"]');
+
+    // 键盘在首页标签上按 Shift+F10，可打开菜单；Esc 关闭
+    await tabs.filter({ hasText: '首页' }).focus();
+    await page.keyboard.press('Shift+F10');
+    const menu = page.locator('.v-overlay--active .tab-context-list');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.v-overlay--active .tab-context-list')).toHaveCount(0);
+
+    // 刷新非激活的用户标签：切换到用户页并重建，首页/部门页签与会话标记保持不变
+    await page.evaluate(() => ((window as unknown as { __tabRefreshMarker?: string }).__tabRefreshMarker = 'kept'));
+    const target = tabs.filter({ hasText: '用户' });
+    const refreshed = page.waitForResponse(
+      (res) => res.url().includes('/api/Admin/User') && res.request().method() === 'GET' && !res.url().includes('/export'),
+    );
+    await target.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: '刷新当前', exact: true }).click();
+    await refreshed;
+    await page.waitForURL('**/Admin/User');
+    await expect(target).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.filter({ hasText: '部门' })).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as { __tabRefreshMarker?: string }).__tabRefreshMarker)).toBe('kept');
+
+    // 键盘 Enter 可切换到另一个用户页签
+    await tabs.filter({ hasText: '部门' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/Admin/Department');
+    await expect(tabs.filter({ hasText: '部门' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('标签右键菜单靠近视口右下角时仍完整可见', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    const target = page.locator('.tab-strip [role="tab"]').filter({ hasText: '用户' });
+    await target.evaluate((el) => {
+      el.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: window.innerWidth - 2,
+          clientY: window.innerHeight - 2,
+        }),
+      );
+    });
+    const menu = page.locator('.v-overlay--active .tab-context-list');
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport!.width);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
+  });
+
   test('深色模式切换生效并可还原', async ({ page }) => {
     await page.goto('/home');
     const app = page.locator('.v-application');

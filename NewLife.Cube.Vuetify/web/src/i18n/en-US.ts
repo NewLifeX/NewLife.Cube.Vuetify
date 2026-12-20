@@ -56,7 +56,10 @@ export const EN_US: Record<string, string> = {
   '清空': 'Clear',
   '关闭其它': 'Close others',
   '关闭全部': 'Close all',
+  '关闭当前': 'Close current',
+  '刷新当前': 'Refresh current',
   '刷新当前页': 'Reload page',
+  '多标签页': 'Open tabs',
 
   // ── 壳层 ──
   '首页': 'Home',
