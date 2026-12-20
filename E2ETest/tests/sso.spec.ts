@@ -61,6 +61,40 @@ test.describe('第三方 SSO 登录', () => {
     expect(page.url()).not.toContain('#token=');
   });
 
+  test('SSO 回跳携带刷新令牌与用户名时建立自动续期会话', async ({ page }) => {
+    const response = await page.request.post('/Auth/Login', {
+      data: { username: 'admin', password: 'admin', remember: true },
+    });
+    expect(response.ok()).toBeTruthy();
+    const body = await response.json();
+    expect(body.code, body.message).toBe(0);
+    const token = body.data?.accessToken || body.data?.access_token;
+    const refresh = body.data?.refreshToken || body.data?.refresh_token;
+    expect(token).toBeTruthy();
+    expect(refresh).toBeTruthy();
+
+    await page.context().clearCookies();
+    await page.goto('/login');
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(
+      `/#token=${encodeURIComponent(token)}&refresh_token=${encodeURIComponent(refresh)}&u=${encodeURIComponent('admin')}`,
+    );
+    await page.waitForURL((url) => !url.pathname.startsWith('/login') && !url.hash.includes('token'), {
+      timeout: 25000,
+    });
+    await page.locator('.v-navigation-drawer').getByText('系统管理', { exact: true }).first().waitFor();
+    expect(page.url()).not.toContain('#token=');
+    const state = await page.evaluate(() => ({
+      eligible: localStorage.getItem('cube.vuetify.tokenRefreshEligible'),
+      user: localStorage.getItem('cube.vuetify.tokenRefreshUser'),
+      refresh: localStorage.getItem('refresh_token'),
+    }));
+    expect(state).toEqual({ eligible: 'true', user: 'admin', refresh });
+  });
+
   test('未绑定 SSO 回跳注册页并预填资料', async ({ page }) => {
     await page.route('**/Auth/OAuthPendingInfo*', async (route) => {
       await route.fulfill({

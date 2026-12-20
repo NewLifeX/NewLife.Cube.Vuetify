@@ -253,6 +253,7 @@ import cubeApi from '@/api';
 import { validatePassword, validatePasswordConfirm } from '@/utils/password';
 import { formatDateTime } from '@/utils/format';
 import { computeSecurityScore, scorePasswordStrength } from '@/utils/securityPosture';
+import { clearRefreshSession } from '@/utils/tokenRefreshState';
 import { t } from '@/i18n';
 import { toast } from '@/utils/toast';
 
@@ -531,6 +532,7 @@ async function closeAccount() {
       toast.error(res.message || t('注销失败'));
       return;
     }
+    clearRefreshSession();
     cubeApi.tokenManager.clearToken();
     closeDialog.value = false;
     toast.success(t('账号已注销'));

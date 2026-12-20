@@ -285,6 +285,7 @@ import { tenantSwitching, TenantSwitchBusyError } from '@/utils/tenantSwitchLock
 import { toast } from '@/utils/toast';
 import { getTabMenuState, type TabMenuAction } from '@/utils/tabMenu';
 import { refreshTabTitles, resolveTabTitle } from '@/utils/tabTitle';
+import { clearRefreshSession } from '@/utils/tokenRefreshState';
 import { t } from '@/i18n';
 
 const route = useRoute();
@@ -606,6 +607,7 @@ async function switchTenant(tenantId: number) {
 }
 
 async function handleLogout() {
+  clearRefreshSession();
   await userStore.logout();
   try {
     tabStorage()?.removeItem(TABS_KEY);

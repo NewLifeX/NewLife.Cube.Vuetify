@@ -1,7 +1,6 @@
 import '@/styles/global.css';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { extractTokenFromHash } from '@newlifex/cube';
 import App from './App.vue';
 import router from './router';
 import cubeApi from './api';
@@ -10,13 +9,20 @@ import { applyDarkMode, loadDarkMode } from '@/utils/theme';
 import { buildLoginLocation, isAuthPath } from '@/utils/redirect';
 import { applyDocumentLocale, setLocale } from '@/i18n';
 import { loadLanguage } from '@/utils/language';
+import { clearRefreshSession, rememberLoginSession } from '@/utils/tokenRefreshState';
+import { parseAuthHash } from '@/utils/tokenRefresh';
 
 // SSO 第三方登录回调：后端重定向到 #token=xxx，启动时提取令牌完成自动登录。
 // 令牌只在此处从 URL 片段读取一次并立即写入 TokenManager，随后清掉地址栏片段，
 // 避免令牌残留在历史记录/Referer 中（J-03）。
-const ssoToken = extractTokenFromHash();
-if (ssoToken) {
-  cubeApi.tokenManager.setToken(ssoToken);
+const ssoAuth = parseAuthHash(typeof window !== 'undefined' ? window.location.hash : '');
+if (ssoAuth.accessToken) {
+  if (ssoAuth.refreshToken && ssoAuth.userName) {
+    rememberLoginSession(true, ssoAuth.userName, ssoAuth.refreshToken);
+  } else {
+    clearRefreshSession();
+  }
+  cubeApi.tokenManager.setToken(ssoAuth.accessToken);
   if (typeof window !== 'undefined' && window.location.hash) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
@@ -36,6 +42,7 @@ app.use(vuetify);
 
 // 令牌失效：共享请求层触发 cube:unauthorized，统一回到登录页并保留回跳地址
 window.addEventListener('cube:unauthorized', () => {
+  clearRefreshSession();
   if (isAuthPath(window.location.pathname)) return;
   const target = buildLoginLocation(window.location.pathname + window.location.search);
   void router.push(target);

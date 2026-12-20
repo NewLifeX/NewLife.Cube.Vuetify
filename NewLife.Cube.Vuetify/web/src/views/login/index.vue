@@ -259,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { LoginConfig, LoginResult, OAuthProvider, SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
@@ -270,6 +270,12 @@ import { resolveLoginRedirect } from '@/utils/redirect';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { describeError } from '@/utils/errors';
 import { toast } from '@/utils/toast';
+import {
+  clearRefreshSession,
+  getRememberLogin,
+  rememberLoginSession,
+  setRememberLogin,
+} from '@/utils/tokenRefreshState';
 import { t } from '@/i18n';
 import type { LoginTenantFields } from '@/utils/tenantDenied';
 
@@ -293,8 +299,9 @@ const errorMessage = ref('');
 const pendingMessage = ref('');
 const pendingAccount = ref('');
 const pendingChannel = ref('mail');
-const remember = ref(false);
+const remember = ref(getRememberLogin());
 const tenantCode = ref('');
+watch(remember, (value) => setRememberLogin(!!value));
 
 // 图形验证码
 const showCaptcha = ref(false);
@@ -309,6 +316,8 @@ const mfaToken = ref('');
 const mfaCode = ref('');
 const mfaError = ref('');
 const mfaLoading = ref(false);
+const pendingMfaRemember = ref(false);
+const pendingMfaUser = ref('');
 
 // 限流（429）：按 Retry-After 或默认 60s 锁定提交按钮
 const lockSeconds = ref(0);
@@ -496,7 +505,12 @@ async function handlePasswordLogin() {
       captchaCode: captchaCode.value || undefined,
       remember: remember.value,
     });
-    if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+    pendingMfaRemember.value = remember.value;
+    pendingMfaUser.value = form.username.trim();
+    if (res.data?.accessToken) {
+      cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+      rememberLoginSession(remember.value, pendingMfaUser.value, res.data.refreshToken);
+    }
     if (handleLoginResult(res)) await finishLogin();
   } catch (ex) {
     applyFailure(ex);
@@ -521,7 +535,10 @@ async function handleCodeLogin(category: 'mobile' | 'mail') {
   try {
     if (enableTenant.value) saveTenant(tenantCode.value.trim());
     const res = await cubeApi.user.login({ username: data.username, password: data.code, category });
-    if (res.data?.accessToken) cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+    if (res.data?.accessToken) {
+      cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+      clearRefreshSession();
+    }
     if (handleLoginResult(res)) await finishLogin();
   } catch (ex) {
     applyFailure(ex);
@@ -541,6 +558,11 @@ async function submitMfa() {
     const res = await cubeApi.user.mfaVerify({ mfaToken: mfaToken.value, code: mfaCode.value });
     if (res.data?.accessToken) {
       cubeApi.tokenManager.setToken(res.data.accessToken, res.data.expireIn);
+      rememberLoginSession(
+        pendingMfaRemember.value,
+        pendingMfaUser.value,
+        res.data.refreshToken,
+      );
       mfaVisible.value = false;
       await finishLogin();
       return;
