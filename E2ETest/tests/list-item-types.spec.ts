@@ -109,9 +109,20 @@ test.describe('列表 ItemType 渲染', () => {
     await expect(remark).not.toContainText('<i>');
 
     // 后端控制器静态构造器会按首次请求语言缓存列显示名，兼容各语言实际列头
-    const trace = (await cellByHeader(page, row, /性能追踪|追踪|Trace/i)).locator('a.cell-link');
-    await expect(trace).toBeVisible();
-    await expect(trace).toHaveAttribute('href', /star\.newlifex\.com\/trace\?id=/);
+    const traceCell = await cellByHeader(page, row, /性能追踪|追踪|Trace/i);
+    const metaRes = await page.request.get('/api/Admin/Log/meta');
+    const metaFields = ((await metaRes.json()).data?.list ?? []) as Array<{ name?: string; url?: string }>;
+    const traceField = metaFields.find((field) => field.name === 'TraceId');
+    if (traceField?.url) {
+      // 配置了 StarWeb 时 TraceId 渲染为星尘追踪链接
+      const trace = traceCell.locator('a.cell-link');
+      await expect(trace).toBeVisible();
+      await expect(trace).toHaveAttribute('href', /\/trace\?id=/);
+    } else {
+      // 干净库未解析到 StarWeb 时退回纯文本，列仍可见且有内容
+      await expect(traceCell).toBeVisible();
+      expect((await traceCell.innerText()).trim().length).toBeGreaterThan(0);
+    }
   });
 
   test('软删除标记字段不存在时不显示恢复按钮', async ({ page }) => {
