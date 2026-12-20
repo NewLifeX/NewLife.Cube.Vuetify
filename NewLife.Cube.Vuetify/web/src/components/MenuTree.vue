@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import type { MenuItem } from '@newlifex/cube';
-import { FALLBACK_MENU_ICON, isExternalMenuUrl, resolveMenuIconName } from '@/utils/menu';
+import { FALLBACK_MENU_ICON, isExternalMenuUrl, normalizeMenuUrl, resolveMenuIconName } from '@/utils/menu';
 import { t } from '@/i18n';
 
 defineOptions({ name: 'MenuTree' });
@@ -41,7 +41,8 @@ function iconOf(item: MenuItem): string {
 function onClick(item: MenuItem) {
   if (!item.url) return;
   const external = isExternalMenuUrl(item.url);
-  if (item.newWindow || external) window.open(item.url, '_blank', 'noopener,noreferrer');
-  else void router.push(item.url);
+  const target = normalizeMenuUrl(item.url);
+  if (item.newWindow || external) window.open(target, '_blank', 'noopener,noreferrer');
+  else void router.push(target);
 }
 </script>

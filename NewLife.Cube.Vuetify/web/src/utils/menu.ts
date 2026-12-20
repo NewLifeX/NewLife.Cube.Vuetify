@@ -85,6 +85,32 @@ export function isExternalMenuUrl(url?: string): boolean {
 }
 
 /**
+ * 归一实际导航用的菜单地址。
+ *
+ * 兼容历史菜单中的 `~/` 与 `/~/` 应用根路径前缀，并清理重复斜杠；查询串与片段原样保留。
+ * 站外地址和 `~` 快捷入口根标记不作改写。此函数用于“点击后去哪”，不参与菜单树精确匹配。
+ *
+ * @param url 后端下发的原始菜单地址
+ * @returns 可直接交给 vue-router 的站内地址；站外地址原样返回
+ */
+export function normalizeMenuUrl(url?: string): string {
+  const text = (url ?? '').trim();
+  if (!text || text === QUICK_ROOT || isExternalMenuUrl(text)) return text;
+
+  const hashIndex = text.indexOf('#');
+  const hash = hashIndex >= 0 ? text.slice(hashIndex) : '';
+  const withoutHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text;
+  const queryIndex = withoutHash.indexOf('?');
+  const query = queryIndex >= 0 ? withoutHash.slice(queryIndex) : '';
+  let path = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+
+  if (path.startsWith('/~/')) path = path.slice(3);
+  else if (path.startsWith('~/')) path = path.slice(2);
+
+  return `/${path.split('/').filter(Boolean).join('/')}${query}${hash}`;
+}
+
+/**
  * 查找路径对应的菜单节点链（根 → 当前）。
  *
  * 采用**最长前缀匹配**：`/Admin/User/Edit` 也能命中 `/Admin/User`，避免深层路由丢失面包屑。

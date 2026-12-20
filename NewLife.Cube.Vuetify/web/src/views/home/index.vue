@@ -132,7 +132,13 @@
               <!-- 快捷入口 -->
               <template v-else-if="widget.kind === 'quickLinks'">
                 <div v-if="widget.links?.length" class="quick-grid">
-                  <v-btn v-for="link in widget.links" :key="link.url" :to="link.url" variant="outlined" class="quick-tile">
+                  <v-btn
+                    v-for="link in widget.links"
+                    :key="link.url"
+                    :to="normalizeMenuUrl(link.url)"
+                    variant="outlined"
+                    class="quick-tile"
+                  >
                     <v-icon :icon="quickIcon(link.url)" size="20" />
                     <span>{{ link.name }}</span>
                   </v-btn>
@@ -228,6 +234,7 @@ import {
 import api from '@/api';
 import AiDiagnose from '@/components/AiDiagnose.vue';
 import { useUserStore } from '@/stores/user';
+import { normalizeMenuUrl } from '@/utils/menu';
 import { t } from '@/i18n';
 
 const router = useRouter();
@@ -434,7 +441,7 @@ async function resetLayoutChanges(): Promise<void> {
 }
 
 function openKpi(url?: string): void {
-  if (url) void router.push(url);
+  if (url) void router.push(normalizeMenuUrl(url));
 }
 
 onMounted(async () => {

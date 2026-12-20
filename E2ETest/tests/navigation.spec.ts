@@ -68,6 +68,26 @@ test.describe('导航与布局交互', () => {
     await expect(page.locator('.v-data-table')).toBeVisible();
   });
 
+  test('侧栏历史根路径前缀菜单仍跳转到站内页面', async ({ page }) => {
+    await page.route('**/Cube/MenuTree*', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const rewrite = (items: Array<Record<string, any>>) => {
+        for (const item of items) {
+          if (item.url === '/Admin/User') item.url = '/~/Admin/User';
+          if (Array.isArray(item.children)) rewrite(item.children);
+        }
+      };
+      rewrite(body.data ?? []);
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await expect(page.locator('.v-data-table')).toBeVisible();
+  });
+
   test('标签右键菜单按目标显示可用动作并保护固定首页', async ({ page }) => {
     await page.goto('/home');
     await clickMenu(page, '系统管理', '用户');

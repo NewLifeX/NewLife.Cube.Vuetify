@@ -273,6 +273,7 @@ import { useUserStore } from '@/stores/user';
 import {
   findMenuChain,
   isExternalMenuUrl,
+  normalizeMenuUrl,
   quickMenus,
   resolveMenuIcon,
   searchMenus,
@@ -509,7 +510,11 @@ const breadcrumbs = computed(() => {
     for (let index = 0; index < chain.length; index++) {
       const item = chain[index];
       const isLast = index === chain.length - 1;
-      items.push({ title: item.displayName || item.name, to: isLast ? undefined : item.url, disabled: isLast });
+      items.push({
+        title: item.displayName || item.name,
+        to: isLast || !item.url ? undefined : normalizeMenuUrl(item.url),
+        disabled: isLast,
+      });
     }
     return items;
   }
@@ -545,7 +550,7 @@ function goMenu(url: string) {
     window.open(url, '_blank', 'noopener,noreferrer');
     return;
   }
-  void router.push(url);
+  void router.push(normalizeMenuUrl(url));
 }
 
 function onHotkey(event: KeyboardEvent) {

@@ -41,6 +41,42 @@ test.describe('首页工作台', () => {
     await expect(page.locator('.v-data-table')).toBeVisible();
   });
 
+  test('历史 ~/ 前缀的工作台快捷入口仍跳转到站内路由', async ({ page }) => {
+    await page.route('**/api/Admin/Index/Dashboard*', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const rewrite = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(rewrite);
+        if (!value || typeof value !== 'object') return value;
+        return Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).map(([key, item]) => {
+            if (
+              (key === 'url' || key === 'href') &&
+              typeof item === 'string' &&
+              item.startsWith('/') &&
+              !item.startsWith('//') &&
+              !item.startsWith('/~')
+            ) {
+              return [key, `/~${item}`];
+            }
+            return [key, rewrite(item)];
+          }),
+        );
+      };
+      await route.fulfill({ response, json: rewrite(body) });
+    });
+
+    await page.goto('/home');
+    const tile = page.locator('[data-widget="QuickLink"] .quick-tile').first();
+    await expect(tile).toBeVisible();
+    const href = await tile.getAttribute('href');
+    expect(href).toBeTruthy();
+    expect(href).not.toContain('~');
+    const targetPath = new URL(href!, page.url()).pathname;
+    await tile.click();
+    await expect(page).toHaveURL((url) => url.pathname === targetPath);
+  });
+
   test('布局编辑：隐藏、保存、恢复与重置', async ({ page }) => {
     await page.goto('/home');
 
