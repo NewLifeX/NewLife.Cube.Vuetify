@@ -2,6 +2,18 @@
   <div class="dynamic-page">
     <v-skeleton-loader v-if="initializing" type="article, table" />
 
+    <!-- 成员页路由租户与请求头冲突：失败关闭，不发请求、不展示任何旧数据 -->
+    <v-empty-state
+      v-else-if="scopeConflict"
+      icon="mdi-shield-alert-outline"
+      :title="t('租户上下文冲突')"
+      :text="scopeConflict"
+    >
+      <template #actions>
+        <v-btn variant="outlined" prepend-icon="mdi-refresh" @click="retryAfterScopeConflict">{{ t('刷新') }}</v-btn>
+      </template>
+    </v-empty-state>
+
     <!-- 元数据不可用：友好降级，避免白屏 -->
     <v-empty-state v-else-if="metaError" icon="mdi-alert-circle-outline" :title="t('页面暂不支持')" :text="metaError" />
 
@@ -582,6 +594,21 @@ import { downloadImportErrorCsv, readApiEnvelope, readImportReport, type ImportR
 import { toast } from '@/utils/toast';
 import { describeError, errorMessage } from '@/utils/errors';
 import { t } from '@/i18n';
+import {
+  clearPageRequestScope,
+  clearTenantIdentityLookup,
+  hasMemberBusinessCondition,
+  isTenantUserPath,
+  normalizeTenantId,
+  PageScopeGuard,
+  pickMemberBusinessParams,
+  scopeRequestConfig as withRequestScope,
+  setPageRequestScope,
+  setTenantIdentityLookup,
+  TenantScopeConflictError,
+  withMemberTenant,
+  type PageScopeSnapshot,
+} from '@/utils/tenantScope';
 
 const route = useRoute();
 const userStore = useUserStore();
@@ -596,21 +623,58 @@ function userDetailPath(item: Record<string, unknown>): string {
 /** 列表页头：当前菜单名 + 菜单描述（空描述隐藏） */
 const pageHeader = computed(() => resolveListPageHeader(userStore.menus ?? [], route.path));
 
-/** 页面作用域快照：路径（含路由租户）变化即失效，旧请求的结果不得写入新页面 */
-interface PageScopeSnapshot {
-  path: string;
+// ── 页面作用域（成员页路由租户、换租户与旧请求作废） ──
+const scopeOwner = {};
+const scopeGuard = new PageScopeGuard();
+const isTenantMemberPage = computed(() => isTenantUserPath(typePath.value));
+const currentRouteTenantId = computed(() => normalizeTenantId(route.query.tenantId));
+
+/** 当前用户已知的租户标识：用于核对 X-Tenant 头是否指向成员页路由租户 */
+function tenantIdentityLookup(id: number): string[] {
+  const info = userStore.userInfo;
+  if (!info) return [];
+  const values: string[] = [];
+  const add = (value: unknown) => {
+    const text = String(value ?? '').trim();
+    if (text && !values.includes(text)) values.push(text);
+  };
+  if (Number(info.tenantId ?? 0) === id) {
+    add(info.tenantCode);
+    add(info.tenantName);
+  }
+  const tenants = (info.tenants ?? []) as Array<{ id?: number; code?: string; name?: string }>;
+  for (const item of tenants) {
+    if (Number(item.id ?? 0) !== id) continue;
+    add(item.code);
+    add(item.name);
+  }
+  return values;
 }
 
+/** 把当前路由同步为请求作用域；返回路径或成员页租户是否确实变化 */
+function syncScopeFromRoute(): boolean {
+  const changed = scopeGuard.sync(typePath.value, route.query.tenantId);
+  setPageRequestScope(scopeGuard.requestScope(), scopeOwner);
+  return changed;
+}
+
+syncScopeFromRoute();
+setTenantIdentityLookup(tenantIdentityLookup, scopeOwner);
+
 function captureScope(): PageScopeSnapshot {
-  return { path: route.fullPath };
+  return scopeGuard.snapshot();
 }
 
 function isCurrentScope(token: PageScopeSnapshot | null | undefined): boolean {
-  return !!token && token.path === route.fullPath;
+  return scopeGuard.isCurrent(token);
 }
 
-function scopeRequestConfig<T extends object>(config: T, _scope?: PageScopeSnapshot | null): T {
-  return config;
+function scopeRequestConfig<T extends object>(config: T, scope?: PageScopeSnapshot | null): T {
+  return withRequestScope(config, scope ?? null);
+}
+
+function isScopeConflictError(ex: unknown): ex is TenantScopeConflictError {
+  return ex instanceof TenantScopeConflictError || (ex instanceof Error && ex.name === 'TenantScopeConflictError');
 }
 
 // ── 页面状态（PageLogic 驱动） ──
@@ -663,6 +727,7 @@ const pageRenderer = computed(() => getPageRenderer(String(state.ui?.view ?? '')
 // ── 元数据 ──
 const initializing = ref(true);
 const metaError = ref('');
+const scopeConflict = ref('');
 const allListFields = ref<DataField[]>([]);
 const columnPrefs = ref<ColumnPrefs>({ hidden: [], order: [] });
 const treeField = ref<string | undefined>();
@@ -692,7 +757,11 @@ const sortBy = ref<{ key: string; order: 'asc' | 'desc' }[]>([]);
 
 // ── 搜索 ──
 const searchForm = reactive<Record<string, unknown>>({});
-const searchFields = computed<DataField[]>(() => state.searchFields.map((item) => item.field));
+const searchFields = computed<DataField[]>(() =>
+  state.searchFields
+    .map((item) => item.field)
+    .filter((field) => !(isTenantMemberPage.value && (field.name ?? '').toLowerCase() === 'tenantid')),
+);
 const showSearch = computed(() => state.pageSetting?.enableNavbar !== false);
 
 // ── 表单 ──
@@ -1112,12 +1181,27 @@ function renderEnableSwitch(field: DataField, record: Record<string, unknown>) {
 }
 
 // ── 数据加载 ──
+let listRequestSeq = 0;
+
 async function loadMeta() {
+  const token = captureScope();
   initializing.value = true;
   metaError.value = '';
+  scopeConflict.value = '';
   configMode.value = false;
   try {
+    // 租户头冲突核对依赖当前用户已知的租户标识，必须先于成员页元数据请求加载
+    if (!userStore.userInfo) {
+      try {
+        await userStore.fetchUserInfo();
+      } catch {
+        /* 未登录时由路由守卫处理 */
+      }
+      if (!isCurrentScope(token)) return;
+    }
+
     const page = await cubeApi.page.getPage(typePath.value);
+    if (!isCurrentScope(token)) return;
     const meta = (page.data ?? {}) as Record<string, any>;
     const rawAdd = meta.addForm ?? meta.fields?.form?.addForm;
     const rawEdit = meta.editForm ?? meta.fields?.form?.editForm;
@@ -1140,62 +1224,96 @@ async function loadMeta() {
       return;
     }
 
-    // 权限位依赖用户信息（isSystemAdmin / permission），先确保已加载，避免首次进入页面时按钮被误隐藏
-    if (!userStore.userInfo) {
-      try {
-        await userStore.fetchUserInfo();
-      } catch {
-        /* 未登录时由路由守卫处理 */
-      }
-    }
-
     await logic.loadFields(typePath.value);
+    if (!isCurrentScope(token)) return;
     applySearchQueryDefaults();
     installColumnPrefs();
     await loadChartData();
+    if (!isCurrentScope(token)) return;
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
+    if (isScopeConflictError(ex)) {
+      scopeConflict.value = ex.message;
+      state.tableData = [];
+      state.statData = null;
+      pagination.total = 0;
+      return;
+    }
     metaError.value = ex instanceof Error ? t('页面元数据加载失败：{0}', { 0: ex.message }) : t('页面元数据加载失败，当前皮肤可能暂不支持该页面');
   } finally {
-    initializing.value = false;
+    if (isCurrentScope(token)) initializing.value = false;
   }
 }
 
 async function loadData() {
+  const token = captureScope();
+  const seq = ++listRequestSeq;
   dataError.value = '';
+  scopeConflict.value = '';
   selectedKeys.value = [];
+  state.loading = true;
   try {
-    logic.setPagination(pagination.current, pagination.pageSize);
-    const params = buildSearchParams(searchFields.value, searchForm);
+    const pageIndex = pagination.current;
+    const pageSize = pagination.pageSize;
+    const params: Record<string, unknown> = {
+      ...(pageIndex > 1 ? { pageIndex } : {}),
+      ...(pageSize > 0 && pageSize !== 20 ? { pageSize } : {}),
+      ...buildSearchParams(searchFields.value, searchForm),
+    };
     // 排序字段不属于搜索项元数据，需单独透传
     if (searchForm.sort) params.sort = searchForm.sort;
     if (typeof searchForm.desc === 'boolean') params.desc = searchForm.desc;
-    await logic.loadData(typePath.value, params);
-    pagination.total = state.pagination.totalCount;
+    const res = await cubeApi.page.getList<Record<string, unknown>>(typePath.value, params);
+    if (!isCurrentScope(token) || seq !== listRequestSeq) return;
+    const nextData = Array.isArray(res.data) ? res.data : [];
+    const total = res.page?.totalCount ?? state.pagination.totalCount ?? 0;
+    state.tableData = nextData;
+    state.statData = res.stat ?? null;
+    state.pagination = {
+      ...state.pagination,
+      pageIndex: res.page?.pageIndex ?? pageIndex,
+      pageSize: res.page?.pageSize ?? pageSize,
+      totalCount: total,
+    };
+    pagination.total = total;
     // 树形页面保留层级展开状态；非树形页面数据变化后收起无关键
   } catch (ex: any) {
+    if (!isCurrentScope(token) || seq !== listRequestSeq) return;
     state.tableData = [];
     state.statData = null;
-    const status = ex?.response?.status;
+    state.pagination = { ...state.pagination, totalCount: 0 };
+    pagination.total = 0;
+    if (isScopeConflictError(ex)) {
+      scopeConflict.value = ex.message;
+      dataError.value = '';
+      return;
+    }
+    const status = ex?.response?.status ?? ex?.status;
     dataError.value = status === 403 ? t('没有查看权限') : ex?.message || t('数据加载失败');
   } finally {
     // 查询条件随数据刷新同步给 AI 助手，发送对话时编码为后端 _query
-    setAiPageContext({ query: currentQuery() });
+    if (isCurrentScope(token) && seq === listRequestSeq) state.loading = false;
+    if (isCurrentScope(token)) setAiPageContext({ query: currentQuery() });
   }
 }
 
 async function loadChartData() {
+  const token = captureScope();
   chartLoading.value = true;
   try {
     const charts = normalizeChartList(await logic.loadChart(typePath.value));
+    if (!isCurrentScope(token)) return;
     chartList.value = charts;
     chartAvailable.value = charts.length > 0;
     // 地图就绪后只重算 option（updateOptions 内部按索引重写，不释放实例）
     if (charts.length && chartsNeedMap(charts as ChartOption[])) await ensureChartMap();
   } catch {
+    if (!isCurrentScope(token)) return;
     chartList.value = [];
     chartAvailable.value = false;
   } finally {
+    if (!isCurrentScope(token)) return;
     chartLoading.value = false;
     // 图表视图已打开时，数据/地图就绪后立即补画（模板回调可能早于数据到达）
     if (viewMode.value === 'chart') {
@@ -1445,6 +1563,9 @@ function applyAiValues(values: Record<string, unknown>): boolean {
 }
 
 async function submitForm() {
+  const token = captureScope();
+  const path = typePath.value;
+  const editing = isEdit.value;
   formError.value = '';
   const errors = validateFields(formFields.value, formData, formBaseline.value);
   Object.keys(formErrors).forEach((key) => delete formErrors[key]);
@@ -1456,13 +1577,15 @@ async function submitForm() {
   }
 
   try {
-    const data = buildSubmitData(formFields.value, formData, state.pkField, isEdit.value, formBaseline.value);
-    if (isEdit.value) await logic.update_(typePath.value, data);
-    else await logic.add(typePath.value, data);
-    toast.success(isEdit.value ? t('编辑成功') : t('新增成功'));
+    const data = buildSubmitData(formFields.value, formData, state.pkField, editing, formBaseline.value);
+    if (editing) await logic.update_(path, data);
+    else await logic.add(path, data);
+    if (!isCurrentScope(token)) return;
+    toast.success(editing ? t('编辑成功') : t('新增成功'));
     formVisible.value = false;
     await loadData();
   } catch (ex: any) {
+    if (!isCurrentScope(token)) return;
     const fieldErrors = ex?.fieldErrors as Array<{ field: string; message: string }> | undefined;
     if (Array.isArray(fieldErrors)) for (const item of fieldErrors) formErrors[item.field] = item.message;
     formError.value = ex instanceof Error ? ex.message : t('操作失败');
@@ -1472,6 +1595,8 @@ async function submitForm() {
 
 // ── 详情 ──
 async function openDetail(row: Record<string, unknown>) {
+  const token = captureScope();
+  const path = typePath.value;
   Object.keys(detailData).forEach((key) => delete detailData[key]);
   Object.assign(detailData, row);
   detailVisible.value = true;
@@ -1479,7 +1604,8 @@ async function openDetail(row: Record<string, unknown>) {
   setAiPageContext({ page: 'detail', mode: 'edit', id: id ?? 0, query: currentQuery() });
   if (id == null) return;
   try {
-    const detail = await logic.getDetail<Record<string, unknown>>(typePath.value, id);
+    const detail = await logic.getDetail<Record<string, unknown>>(path, id);
+    if (!isCurrentScope(token)) return;
     if (detail && typeof detail === 'object') Object.assign(detailData, detail);
   } catch {
     // 详情接口失败时保留行数据
@@ -1590,8 +1716,10 @@ const conditionText = computed(() => {
   return Object.keys(params).length ? JSON.stringify(params, null, 2) : t('当前没有查询条件，无法执行删除全部');
 });
 
-/** 至少一个业务条件才允许删除全部，避免一键清库 */
-const canDeleteAll = computed(() => Object.keys(currentQuery()).length > 0);
+/** 至少一个业务条件才允许删除全部，避免一键清库；成员页只认后端识别的业务条件 */
+const canDeleteAll = computed(() =>
+  isTenantMemberPage.value ? hasMemberBusinessCondition(currentQuery()) : Object.keys(currentQuery()).length > 0,
+);
 
 function handleDeleteAll() {
   if (!canDeleteAll.value) {
@@ -1602,16 +1730,20 @@ function handleDeleteAll() {
 }
 
 async function doDeleteAll() {
+  const token = captureScope();
+  const path = typePath.value;
   deleteAllLoading.value = true;
   try {
-    await logic.deleteAll(typePath.value, currentQuery());
+    await logic.deleteAll(path, currentQuery());
+    if (!isCurrentScope(token)) return;
     toast.success(t('删除成功'));
     deleteAllVisible.value = false;
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(errorMessage(ex, t('删除失败')).detail);
   } finally {
-    deleteAllLoading.value = false;
+    if (isCurrentScope(token)) deleteAllLoading.value = false;
   }
 }
 
@@ -1663,27 +1795,35 @@ function confirmDelete(row: Record<string, unknown>) {
 }
 
 async function doDelete() {
+  const token = captureScope();
+  const path = typePath.value;
   const id = deleteTarget.value ? readRowId(deleteTarget.value) : undefined;
   if (id == null) return;
   try {
-    await logic.remove(typePath.value, id);
+    await logic.remove(path, id);
+    if (!isCurrentScope(token)) return;
     toast.success(t('删除成功'));
     deleteDialogVisible.value = false;
     deleteTarget.value = null;
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(ex instanceof Error ? ex.message : t('删除失败'));
   }
 }
 
 async function handleRestore(row: Record<string, unknown>) {
+  const token = captureScope();
+  const path = typePath.value;
   const id = readRowId(row);
   if (id == null) return;
   try {
-    await logic.restore(typePath.value, id);
+    await logic.restore(path, id);
+    if (!isCurrentScope(token)) return;
     toast.success(t('恢复成功'));
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(ex instanceof Error ? ex.message : t('恢复失败'));
   }
 }
@@ -1696,13 +1836,18 @@ function handleBatchDelete() {
 }
 
 async function doBatchDelete() {
+  const token = captureScope();
+  const path = typePath.value;
+  const keys = [...selectedKeys.value];
   try {
-    await logic.deleteSelect(typePath.value, selectedKeys.value);
+    await logic.deleteSelect(path, keys);
+    if (!isCurrentScope(token)) return;
     toast.success(t('批量删除成功'));
     batchDeleteVisible.value = false;
     selectedKeys.value = [];
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(ex instanceof Error ? ex.message : t('批量删除失败'));
   }
 }
@@ -1714,8 +1859,10 @@ async function doBatchDelete() {
  */
 async function handleExport(format: string) {
   if (!format) return;
+  const token = captureScope();
+  const path = typePath.value;
   // 共享包对带前导斜杠的实体路径会拼出 //Admin/User/export（协议相对地址），折叠成单斜杠
-  const base = logic.getExportUrl(typePath.value, format).replace(/^\/\//, '/');
+  const base = logic.getExportUrl(path, format).replace(/^\/\//, '/');
   // 导出必须携带当前查询条件，保证导出内容与列表一致
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(currentQuery())) {
@@ -1726,9 +1873,10 @@ async function handleExport(format: string) {
   if (typeof searchForm.desc === 'boolean') params.set('desc', String(searchForm.desc));
   const query = params.toString();
   const url = query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base;
-  const fallbackName = `${(typePath.value.split('/').filter(Boolean).pop() || 'export')}.${format.toLowerCase()}`;
+  const fallbackName = `${(path.split('/').filter(Boolean).pop() || 'export')}.${format.toLowerCase()}`;
   try {
-    const res = await cubeApi.client.get(url, { responseType: 'blob' });
+    const res = await cubeApi.client.get(url, scopeRequestConfig({ responseType: 'blob' as const }, token));
+    if (!isCurrentScope(token)) return;
     const blob = res.data as Blob;
     if (!blob || blob.size === 0) throw new Error(t('导出失败'));
     const disposition = String((res.headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? '');
@@ -1744,6 +1892,7 @@ async function handleExport(format: string) {
     URL.revokeObjectURL(objectUrl);
     toast.success(t('导出成功'));
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     const info = describeError(ex, t('导出失败'));
     toast.error(info.detail || info.title);
   }
@@ -1761,9 +1910,12 @@ async function onImportFile(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
+  const token = captureScope();
+  const path = typePath.value;
   try {
     // 一个入口自动识别 Excel/Csv/Json/Zip，由后端按扩展名与内容判定（C-07）
-    const res = await logic.importFile(typePath.value, file);
+    const res = await logic.importFile(path, file);
+    if (!isCurrentScope(token)) return;
     const envelope = readApiEnvelope(res);
     importResult.ok = true;
     importResult.message = envelope?.message || res.message || t('导入成功');
@@ -1771,6 +1923,7 @@ async function onImportFile(event: Event) {
     importResultVisible.value = true;
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     const short = errorMessage(ex, t('导入失败'));
     const response = (ex as { response?: unknown })?.response;
     const envelope = readApiEnvelope(response) ?? readApiEnvelope(ex);
@@ -1798,7 +1951,9 @@ function toolbarButtonColor(item: ToolbarItem): string | undefined {
 }
 
 function currentQuery(): Record<string, unknown> {
-  return buildSearchParams(searchFields.value, searchForm);
+  const params = buildSearchParams(searchFields.value, searchForm);
+  if (!isTenantMemberPage.value) return params;
+  return withMemberTenant(pickMemberBusinessParams(params), currentRouteTenantId.value);
 }
 
 function withSelectedParams(item: ToolbarItem): Record<string, unknown> {
@@ -1815,17 +1970,23 @@ function withSelectedParams(item: ToolbarItem): Record<string, unknown> {
 }
 
 function runDataAction(field: DataField, record: Record<string, unknown>) {
+  const token = captureScope();
+  const path = typePath.value;
   const id = readRowId(record);
   const action = field.dataAction ?? '';
   if (!action) return;
   const params = id == null ? {} : { id };
   return cubeApi.client
-    .request({ url: `${typePath.value}/${action}`, method: 'POST', params })
+    .request(scopeRequestConfig({ url: `${path}/${action}`, method: 'POST', params }, token))
     .then(() => {
+      if (!isCurrentScope(token)) return;
       toast.success(t('操作成功'));
       return loadData();
     })
-    .catch((ex) => toast.error(ex instanceof Error ? ex.message : t('操作失败')));
+    .catch((ex) => {
+      if (!isCurrentScope(token)) return;
+      toast.error(ex instanceof Error ? ex.message : t('操作失败'));
+    });
 }
 
 // ── 通用确认 ──
@@ -1846,14 +2007,17 @@ function askConfirm(title: string, text: string, action: () => unknown, danger =
 
 async function runConfirm() {
   if (!confirmAction) return;
+  const token = captureScope();
   confirmLoading.value = true;
   try {
     await confirmAction();
+    if (!isCurrentScope(token)) return;
     confirmVisible.value = false;
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(ex instanceof Error ? ex.message : t('操作失败'));
   } finally {
-    confirmLoading.value = false;
+    if (isCurrentScope(token)) confirmLoading.value = false;
   }
 }
 
@@ -1877,14 +2041,22 @@ function runToolbarItem(item: ToolbarItem) {
       actionInput.value?.click();
       return;
     }
+    const token = captureScope();
+    const path = typePath.value;
     const params = withSelectedParams(item);
     const method = (item.method || 'GET').toUpperCase();
-    await cubeApi.client.request({
-      url: `${typePath.value}/${item.action}`,
-      method,
-      params: method === 'GET' ? params : undefined,
-      data: method === 'GET' ? undefined : params,
-    });
+    await cubeApi.client.request(
+      scopeRequestConfig(
+        {
+          url: `${path}/${item.action}`,
+          method,
+          params: method === 'GET' ? params : undefined,
+          data: method === 'GET' ? undefined : params,
+        },
+        token,
+      ),
+    );
+    if (!isCurrentScope(token)) return;
     toast.success(t('操作成功'));
     await loadData();
   };
@@ -1900,18 +2072,27 @@ async function onActionFile(event: Event) {
   const item = pendingAction.value;
   pendingAction.value = null;
   if (!file || !item) return;
+  const token = captureScope();
+  const path = typePath.value;
   const form = new FormData();
   form.append('file', file);
   try {
-    await cubeApi.client.request({
-      url: `${typePath.value}/${item.action}`,
-      method: 'POST',
-      data: form,
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    await cubeApi.client.request(
+      scopeRequestConfig(
+        {
+          url: `${path}/${item.action}`,
+          method: 'POST',
+          data: form,
+          headers: { 'Content-Type': 'multipart/form-data' },
+        },
+        token,
+      ),
+    );
+    if (!isCurrentScope(token)) return;
     toast.success(t('上传成功'));
     await loadData();
   } catch (ex) {
+    if (!isCurrentScope(token)) return;
     toast.error(ex instanceof Error ? ex.message : t('上传失败'));
   }
 }
@@ -1930,7 +2111,13 @@ function handleDevelop(action: string) {
     label,
     text,
     async () => {
-      const res = await cubeApi.client.get(`${typePath.value}/Develop`, { params: { act: action } });
+      const token = captureScope();
+      const path = typePath.value;
+      const res = await cubeApi.client.get(
+        `${path}/Develop`,
+        scopeRequestConfig({ params: { act: action } }, token),
+      );
+      if (!isCurrentScope(token)) return;
       toast.success((res.data as { message?: string } | null)?.message || t('操作成功'));
       if (action !== 'Backup') await loadData();
     },
@@ -1960,24 +2147,104 @@ watch([formVisible, detailVisible], ([form, detail]) => {
 });
 
 // ── 生命周期 ──
-watch(typePath, () => {
-  pagination.current = 1;
-  logic = createLogic();
+function retryAfterScopeConflict() {
+  if (allListFields.value.length) void loadData();
+  else void loadMeta();
+}
+
+function clearTransientPanels() {
+  formVisible.value = false;
+  detailVisible.value = false;
+  deleteDialogVisible.value = false;
+  batchDeleteVisible.value = false;
+  confirmVisible.value = false;
+  deleteAllVisible.value = false;
+  importResultVisible.value = false;
+  dirtyVisible.value = false;
+  confirmAction = null;
+  pendingAction.value = null;
+  deleteTarget.value = null;
+  confirmLoading.value = false;
+  batchBusy.value = false;
+  batchPending.value = null;
+  deleteAllLoading.value = false;
+  togglingKeys.value = new Set();
+}
+
+function clearSearchState() {
   Object.keys(searchForm).forEach((key) => delete searchForm[key]);
+  sortBy.value = [];
+  expanded.value = new Set();
+  selectedKeys.value = [];
+  pagination.current = 1;
+  pagination.total = 0;
+}
+
+/** 成员页同路由换租户：保留元数据，清空旧查询/选择/弹窗，只重拉列表 */
+function resetMemberTenantView() {
+  listRequestSeq += 1;
+  clearSearchState();
+  clearTransientPanels();
+  clearForm();
+  Object.keys(detailData).forEach((key) => delete detailData[key]);
+  state.tableData = [];
+  state.statData = null;
+  state.loading = false;
+  initializing.value = false;
+  state.pagination = { ...state.pagination, pageIndex: 1, totalCount: 0 };
+  dataError.value = '';
+  scopeConflict.value = '';
+  metaError.value = '';
+  resetAiPageContext();
+  void loadData();
+}
+
+/** 切换到其他实体：清空旧配置与元数据，重新加载页面 */
+function resetEntityView() {
+  listRequestSeq += 1;
+  pagination.current = 1;
+  pagination.total = 0;
+  logic = createLogic();
+  clearSearchState();
+  clearTransientPanels();
   state.listFields = [];
   state.searchFields = [];
   state.addFields = [];
   state.editFields = [];
   state.detailFields = [];
   state.tableData = [];
+  state.statData = null;
+  state.loading = false;
+  state.formLoading = false;
+  state.pagination = { ...state.pagination, pageIndex: 1, totalCount: 0 };
   allListFields.value = [];
-  expanded.value = new Set();
-  sortBy.value = [];
-  selectedKeys.value = [];
+  configMode.value = false;
+  configFields.value = [];
+  configTitle.value = '';
+  configError.value = '';
+  Object.keys(configData).forEach((key) => delete configData[key]);
+  configBaseline.value = {};
+  configLabels.value = {};
+  dataError.value = '';
+  scopeConflict.value = '';
+  metaError.value = '';
   viewMode.value = 'table';
   resetAiPageContext();
   void loadMeta();
-});
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    const before = scopeGuard.snapshot();
+    if (!syncScopeFromRoute()) return;
+    if (before.path === scopeGuard.path && scopeGuard.isMember) {
+      resetMemberTenantView();
+      return;
+    }
+    resetEntityView();
+  },
+);
 
 onMounted(() => {
   unregisterAiFill = registerAiFillTarget(applyAiValues);
@@ -1986,6 +2253,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  listRequestSeq += 1;
+  scopeGuard.invalidate();
+  clearPageRequestScope(scopeOwner);
+  clearTenantIdentityLookup(scopeOwner);
   unregisterAiFill?.();
   resetAiPageContext();
   window.removeEventListener('resize', onChartResize);
