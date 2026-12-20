@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const baseURL = process.env.E2E_BASE_URL || 'http://localhost:7122';
+const dotnetConfiguration = process.env.E2E_DOTNET_CONFIG || 'Debug';
 
 export default defineConfig({
   testDir: './tests',
@@ -22,7 +23,7 @@ export default defineConfig({
   webServer: process.env.E2E_NO_WEBSERVER
     ? undefined
     : {
-        command: 'dotnet run --project ../UserCenter/UserCenter.csproj --no-build --no-launch-profile',
+        command: `dotnet run --project ../UserCenter/UserCenter.csproj --configuration ${dotnetConfiguration} --no-build --no-launch-profile`,
         url: baseURL,
         reuseExistingServer: true,
         timeout: 180_000,

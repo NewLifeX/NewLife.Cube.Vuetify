@@ -5,11 +5,16 @@ on:
     branches: [ '*' ]
   pull_request:
     branches: [ '*' ]
+  workflow_call:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
     - name: Checkout
@@ -52,4 +57,24 @@ jobs:
           11.x
 
     - name: Build .NET solution
-      run: dotnet build 魔方Vuetify.slnx -c Release
+      run: dotnet build 魔方Vuetify.slnx -c Release --nologo
+
+    - name: Install E2E dependencies
+      working-directory: E2ETest
+      run: pnpm install --frozen-lockfile
+
+    - name: Install Playwright Chromium
+      working-directory: E2ETest
+      run: pnpm exec playwright install --with-deps chromium
+
+    - name: Mock E2E
+      working-directory: E2ETest
+      env:
+        E2E_MOCK_BASE_URL: http://127.0.0.1:53950
+      run: pnpm exec playwright test -c playwright.mock.config.ts --timeout=180000 --global-timeout=600000 --reporter=line
+
+    - name: Real backend E2E
+      working-directory: E2ETest
+      env:
+        E2E_DOTNET_CONFIG: Release
+      run: pnpm exec playwright test --timeout=180000 --global-timeout=900000 --reporter=line

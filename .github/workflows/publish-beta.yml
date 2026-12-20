@@ -1,12 +1,22 @@
 name: publish-beta
 
 on:
-  # OIDC Trusted Publishing 配置完成后，再恢复 master push 自动发布 beta：
-  # 在 nuget.org 为 NewLifeX/NewLife.Cube.Vuetify 的 publish-beta.yml 建策略。
+  push:
+    branches: [ master ]
+    paths:
+      - 'NewLife.Cube.Vuetify/**'
+      - 'E2ETest/**'
+      - 'UserCenter/**'
+      - '魔方Vuetify.slnx'
+      - '.github/workflows/**'
   pull_request:
     branches: [ master ]
     paths:
       - 'NewLife.Cube.Vuetify/**'
+      - 'E2ETest/**'
+      - 'UserCenter/**'
+      - '魔方Vuetify.slnx'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -15,11 +25,18 @@ permissions:
   id-token: write
 
 jobs:
+  verify:
+    uses: ./.github/workflows/test.yml
+
   build-publish:
+    needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # 只判断 secret 是否存在，令牌本身只出现在发布步骤
       HAS_NUGET_KEY: ${{ (secrets.NUGET_KEY || secrets.NUGET_API_KEY) != '' }}
+      # 在 nuget.org 配置 Trusted Publishing 策略后，将仓库变量设为 true 才启用 OIDC
+      NUGET_TRUSTED_PUBLISHING: ${{ vars.NUGET_TRUSTED_PUBLISHING == 'true' }}
 
     steps:
     - name: Checkout
@@ -68,7 +85,7 @@ jobs:
     #   2) 未配置时才走 OIDC 可信发布（nuget.org 上需为 NewLifeX/NewLife.Cube.Vuetify 的发布工作流建策略）。
     - name: NuGet login (OIDC)
       id: nuget-login
-      if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true'
+      if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true' && env.NUGET_TRUSTED_PUBLISHING == 'true'
       uses: NuGet/login@v1
       with:
         user: BigStone
@@ -79,7 +96,7 @@ jobs:
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://nuget.pkg.github.com/NewLifeX/index.json --api-key ${{ github.token }}
 
     - name: Publish to NuGet.org
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && (env.HAS_NUGET_KEY == 'true' || env.NUGET_TRUSTED_PUBLISHING == 'true')
       env:
         NUGET_API_KEY: ${{ secrets.NUGET_KEY || secrets.NUGET_API_KEY || steps.nuget-login.outputs.NUGET_API_KEY }}
       run: |
@@ -88,3 +105,8 @@ jobs:
           exit 1
         fi
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+    - name: Warn when NuGet.org publishing is not configured
+      if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true' && env.NUGET_TRUSTED_PUBLISHING != 'true'
+      run: |
+        echo "::warning title=NuGet.org publish skipped::未配置 NUGET_KEY/NUGET_API_KEY，且仓库变量 NUGET_TRUSTED_PUBLISHING 未启用；本次 beta 仅发布 GitHub Packages。"
