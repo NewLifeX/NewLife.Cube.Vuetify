@@ -6,8 +6,33 @@ let roleId: number | undefined;
 let userName: string | undefined;
 let userPassword = 'e2e6pass123';
 
+interface MenuNode {
+  id: number;
+  name?: string;
+  displayName?: string;
+  url?: string;
+  children?: MenuNode[];
+}
+
+function findMenu(nodes: MenuNode[], predicate: (node: MenuNode) => boolean): MenuNode | undefined {
+  for (const node of nodes) {
+    if (predicate(node)) return node;
+    const child = findMenu(node.children ?? [], predicate);
+    if (child) return child;
+  }
+  return undefined;
+}
+
 test.beforeAll(async ({ playwright, baseURL }) => {
   ctx = await playwright.request.newContext({ baseURL, storageState: '.auth/admin.json' });
+  // 菜单编号由数据库首次初始化生成，不能依赖历史演示库中的固定编号
+  const menuRes = await ctx.get('/Cube/MenuTree');
+  expect(menuRes.ok()).toBeTruthy();
+  const menus = ((await menuRes.json()).data ?? []) as MenuNode[];
+  const systemMenu = findMenu(menus, (item) => item.url === '/Admin' || item.displayName === '系统管理' || item.name === 'Admin');
+  const userMenu = findMenu(menus, (item) => (item.url ?? '').toLowerCase() === '/admin/user');
+  expect(systemMenu, '未找到系统管理菜单').toBeTruthy();
+  expect(userMenu, '未找到用户菜单').toBeTruthy();
   const suffix = unique6('role');
   const role = await apiCreate(ctx, '/api/Admin/Role', {
     Name: suffix,
@@ -18,8 +43,8 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     Ex1: 0,
     Ex2: 0,
     Ex3: 0,
-    // 只授权“系统管理(16)”下的“用户(40)”，且仅查看位
-    Permission: '16#1,40#1',
+    // 只授权“系统管理”下的“用户”，且仅查看位；编号从当前菜单树读取
+    Permission: `${systemMenu!.id}#1,${userMenu!.id}#1`,
   });
   roleId = role.id;
 

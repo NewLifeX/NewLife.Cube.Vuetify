@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { apiDelete, apiList, expectToast, tableRows } from './helpers';
+import { apiDelete, apiList, createUserApi, expectToast, tableRows } from './helpers';
 
 /**
  * 《皮肤功能清单》§6.4「手工冒烟」全链路自动化：
@@ -12,10 +12,12 @@ import { apiDelete, apiList, expectToast, tableRows } from './helpers';
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const name = `journey-${Date.now()}`;
+const disabledName = `disabled-${Date.now()}`;
 const username = process.env.ADMIN_USER || 'admin';
 const password = process.env.ADMIN_PASS || 'admin';
 let adminCtx: APIRequestContext;
 let createdUserId: string | number | null = null;
+const extraUserIds: Array<string | number> = [];
 
 /** 读取列表分页“共 N 条”里的总数 */
 async function shownTotal(page: Page) {
@@ -35,6 +37,9 @@ async function switchLanguage(page: Page, label: string) {
 
 test.beforeAll(async ({ playwright, baseURL }) => {
   adminCtx = await playwright.request.newContext({ baseURL, storageState: '.auth/admin.json' });
+  // 干净库只有一个管理员；为「启用=否」筛选自建一条停用用户，测试结束清理
+  const disabled = await createUserApi(adminCtx, disabledName, { Enable: false });
+  extraUserIds.push(disabled.id);
 });
 
 test.afterAll(async () => {
@@ -48,6 +53,7 @@ test.afterAll(async () => {
       if (row.name === name) await apiDelete(adminCtx, `/api/Admin/User/${row.id}`);
     }
   }
+  for (const id of extraUserIds) await apiDelete(adminCtx, `/api/Admin/User/${id}`);
   await adminCtx.dispose();
 });
 

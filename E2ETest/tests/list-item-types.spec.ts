@@ -14,13 +14,14 @@ test.afterAll(async () => {
 });
 
 /** 按表头文案定位数据行内的单元格 */
-async function cellByHeader(page: Page, row: Locator, header: string) {
+async function cellByHeader(page: Page, row: Locator, header: string | RegExp) {
   const headers = page.locator('.v-data-table thead th');
   const count = await headers.count();
   for (let i = 0; i < count; i++) {
-    if ((await headers.nth(i).innerText()).includes(header)) return row.locator('td').nth(i);
+    const text = await headers.nth(i).innerText();
+    if (typeof header === 'string' ? text.includes(header) : header.test(text)) return row.locator('td').nth(i);
   }
-  throw new Error(`未找到列：${header}`);
+  throw new Error(`未找到列：${String(header)}`);
 }
 
 /** 新版 /meta 不再提供关键字字段：新建记录位于默认降序第一页，直接按唯一名称定位行 */
@@ -105,7 +106,8 @@ test.describe('列表 ItemType 渲染', () => {
     await expect(remark).not.toContainText('<b>');
     await expect(remark).not.toContainText('<i>');
 
-    const trace = (await cellByHeader(page, row, '性能追踪')).locator('a.cell-link');
+    // 后端控制器静态构造器会按首次请求语言缓存列显示名，兼容中英文两种列头
+    const trace = (await cellByHeader(page, row, /性能追踪|Trace/i)).locator('a.cell-link');
     await expect(trace).toBeVisible();
     await expect(trace).toHaveAttribute('href', /star\.newlifex\.com\/trace\?id=/);
   });
