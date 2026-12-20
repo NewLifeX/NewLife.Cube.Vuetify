@@ -227,8 +227,8 @@ test.describe('SPA-63 租户成员入口与参数', () => {
     await expect.poll(() => listCalls(api, 'tenantuser').some((entry) => entry.search.has('sort'))).toBe(true);
 
     const exportRequest = page.waitForRequest((request) => /\/export/i.test(request.url()));
-    await page.getByRole('button', { name: '导出' }).click();
-    await page.getByRole('listitem').filter({ hasText: /Excel/i }).first().click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText(/Excel/i).first().click();
     await exportRequest;
 
     for (const entry of entityCalls(api, 'tenantuser')) expect(tenantKeys(entry).map((key) => entry.search.get(key))).toEqual(['5']);
@@ -382,8 +382,8 @@ test.describe('SPA-63 换租户后旧操作作废', () => {
     await expect(page.getByText('u5-p1-1')).toBeVisible();
 
     const staleExport = api.hold((entry) => entry.path === '/api/admin/tenantuser/export');
-    await page.getByRole('button', { name: '导出' }).click();
-    await page.getByRole('listitem').filter({ hasText: /Excel/i }).first().click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText(/Excel/i).first().click();
     await staleExport.arrived;
     const staleResponse = page.waitForResponse((response) => /\/export/i.test(response.url()));
 
@@ -480,8 +480,8 @@ test.describe('SPA-63 普通实体页回归', () => {
     await expect(deleteAll).toBeEnabled();
 
     const exportRequest = page.waitForRequest((request) => /\/export/i.test(request.url()));
-    await page.getByRole('button', { name: '导出' }).click();
-    await page.getByRole('listitem').filter({ hasText: /Excel/i }).first().click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText(/Excel/i).first().click();
     const exportUrl = new URL((await exportRequest).url());
     expect([...exportUrl.searchParams.keys()].filter((key) => key.toLowerCase() === 'tenantid')).toEqual(['TenantId']);
     expect(exportUrl.searchParams.get('TenantId')).toBe('9');

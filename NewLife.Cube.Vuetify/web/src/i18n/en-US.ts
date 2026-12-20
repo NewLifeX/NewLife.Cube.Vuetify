@@ -139,6 +139,7 @@ export const EN_US: Record<string, string> = {
   '不限': 'Any',
   '高级': 'Advanced',
   '备份数据': 'Backup data',
+  '开发工具': 'Developer tools',
   '备份并导出': 'Backup and export',
   '还原备份': 'Restore backup',
   '清空数据表': 'Clear table',

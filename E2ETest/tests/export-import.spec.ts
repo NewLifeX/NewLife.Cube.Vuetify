@@ -38,6 +38,9 @@ test.describe('导出与导入', () => {
   test('五种格式均可下载且导出携带当前查询条件', async ({ page }) => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
+    // 导入、导出只收在高级菜单中，工具栏不再另摆常驻按钮
+    await expect(page.getByRole('button', { name: '导出', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
     await filterEnabled(page);
     const searchWait = page.waitForResponse(
       (res) => res.url().includes('/api/Admin/User') && decodeURIComponent(res.url()).toLowerCase().includes('enable=true'),
@@ -46,7 +49,7 @@ test.describe('导出与导入', () => {
     await searchWait;
 
     for (const format of formats) {
-      await page.getByRole('button', { name: '导出' }).click();
+      await page.getByRole('button', { name: '高级', exact: true }).click();
       await expect(page.getByText(format.label, { exact: true })).toBeVisible();
       const requestWait = page.waitForRequest(
         (req) =>
@@ -71,7 +74,8 @@ test.describe('导出与导入', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: '导入', exact: true }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText('导入', { exact: true }).click();
     await (await chooser).setFiles({
       name: `${name}.csv`,
       mimeType: 'text/csv',
@@ -94,7 +98,8 @@ test.describe('导出与导入', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: '导入', exact: true }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText('导入', { exact: true }).click();
     await (await chooser).setFiles({
       name: 'not-a-table.txt',
       mimeType: 'text/plain',

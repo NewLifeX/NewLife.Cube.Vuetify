@@ -80,7 +80,12 @@ test.describe('角色差异与权限拦截', () => {
     await expect(page.getByRole('button', { name: '批量删除', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '删除全部', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '导出', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '导出', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    const advanced = page.locator('.v-overlay--active .advanced-list');
+    await expect(advanced.getByText('导出 Excel', { exact: true })).toBeVisible();
+    await expect(advanced.getByText('导入', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // 未授权实体：直接访问时列表接口 403，页面给出明确提示
     await page.goto('/Admin/Role');

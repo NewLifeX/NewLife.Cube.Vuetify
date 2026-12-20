@@ -118,12 +118,36 @@
               :fields="allListFields"
               @change="onColumnPrefsChange"
             />
-            <v-menu v-if="state.canDevelop" location="bottom start">
+            <v-menu v-if="hasAdvancedActions" location="bottom start">
               <template #activator="{ props: menuProps }">
                 <v-btn v-bind="menuProps" color="warning" variant="tonal" prepend-icon="mdi-flash" append-icon="mdi-chevron-down">{{ t('高级') }}</v-btn>
               </template>
-              <v-list density="compact">
-                <v-list-item v-for="act in developActions" :key="act.value" :title="act.label" @click="handleDevelop(act.value)" />
+              <v-list density="compact" min-width="200" class="advanced-list">
+                <template v-if="showExport">
+                  <v-list-subheader>{{ t('导出') }}</v-list-subheader>
+                  <v-list-item
+                    v-for="format in exportFormats"
+                    :key="format.key"
+                    :title="format.label"
+                    prepend-icon="mdi-download"
+                    @click="handleExport(format.key)"
+                  />
+                </template>
+                <template v-if="showImport">
+                  <v-divider v-if="showExport" class="my-1" />
+                  <v-list-item prepend-icon="mdi-upload" :title="t('导入')" @click="chooseImport" />
+                </template>
+                <template v-if="state.canDevelop">
+                  <v-divider v-if="showExport || showImport" class="my-1" />
+                  <v-list-subheader>{{ t('开发工具') }}</v-list-subheader>
+                  <v-list-item
+                    v-for="act in developActions"
+                    :key="act.value"
+                    :title="act.label"
+                    prepend-icon="mdi-flash-outline"
+                    @click="handleDevelop(act.value)"
+                  />
+                </template>
               </v-list>
             </v-menu>
           </div>
@@ -138,15 +162,6 @@
             >
               {{ item.displayName || item.name }}
             </v-btn>
-            <v-menu v-if="showExport" location="bottom end">
-              <template #activator="{ props: menuProps }">
-                <v-btn v-bind="menuProps" variant="outlined" prepend-icon="mdi-export" append-icon="mdi-chevron-down">{{ t('导出') }}</v-btn>
-              </template>
-              <v-list density="compact">
-                <v-list-item v-for="format in exportFormats" :key="format.key" :title="format.label" @click="handleExport(format.key)" />
-              </v-list>
-            </v-menu>
-            <v-btn v-if="showImport" variant="outlined" prepend-icon="mdi-upload" @click="chooseImport">{{ t('导入') }}</v-btn>
             <input ref="importInput" type="file" class="hidden-input" @change="onImportFile" />
             <input ref="actionInput" type="file" class="hidden-input" @change="onActionFile" />
           </div>
@@ -777,7 +792,8 @@ const showAdd = computed(() => canAdd.value && state.pageSetting?.enableAdd !== 
 const showEdit = computed(() => canEdit.value);
 const showDelete = computed(() => state.canDelete && !isReadOnly.value);
 const showExport = computed(() => state.canExport && state.pageSetting?.enableToolbar !== false);
-const showImport = computed(() => state.canImport && state.pageSetting?.enableToolbar !== false);
+const showImport = computed(() => state.canImport && !isReadOnly.value && state.pageSetting?.enableToolbar !== false);
+const hasAdvancedActions = computed(() => showExport.value || showImport.value || state.canDevelop);
 const showFooter = computed(() => state.pageSetting?.enableFooter !== false);
 const selectable = computed(() => state.pageSetting?.enableSelect !== false);
 const customToolbar = computed(() => (state.toolbar ?? []).filter((item) => item.kind !== 'custom'));

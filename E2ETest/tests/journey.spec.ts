@@ -192,7 +192,7 @@ test.describe('手工冒烟全链路', () => {
     });
 
     await test.step('7 导出 CSV：真实下载、文件名与内容包含当前记录', async () => {
-      await page.getByRole('button', { name: '导出' }).click();
+      await page.getByRole('button', { name: '高级', exact: true }).click();
       await expect(page.getByText('导出 CSV', { exact: true })).toBeVisible();
 
       const request = page.waitForRequest(

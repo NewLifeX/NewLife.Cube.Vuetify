@@ -104,7 +104,7 @@ test.describe('列表与布局增强功能', () => {
       page.waitForEvent('popup', { timeout: 10_000 }),
       page.waitForEvent('download', { timeout: 10_000 }),
     ]).catch(() => null);
-    await page.getByRole('button', { name: '导出' }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
     await expect(page.getByText('导出 Excel', { exact: true })).toBeVisible();
     await page.getByText('导出 Excel', { exact: true }).click();
     const opened = await popupOrDownload;
@@ -123,7 +123,8 @@ test.describe('列表与布局增强功能', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.v-data-table')).toBeVisible();
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: '导入', exact: true }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText('导入', { exact: true }).click();
     expect(await chooser).toBeTruthy();
   });
 
@@ -134,7 +135,7 @@ test.describe('列表与布局增强功能', () => {
       page.waitForEvent('popup', { timeout: 10_000 }),
       page.waitForEvent('download', { timeout: 10_000 }),
     ]).catch(() => null);
-    await page.getByRole('button', { name: '导出' }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
     await page.getByText('导出 Zip', { exact: true }).click();
     const opened = await popupOrDownload;
     expect(opened, '导出应打开新窗口或触发下载').toBeTruthy();
@@ -155,7 +156,8 @@ test.describe('列表与布局增强功能', () => {
     const csv = `Id,Name,DisplayName,Password\n${id},${name},Zip导入,admin123\n`;
 
     const chooserPromise = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: '导入', exact: true }).click();
+    await page.getByRole('button', { name: '高级', exact: true }).click();
+    await page.locator('.v-overlay--active .advanced-list').getByText('导入', { exact: true }).click();
     await (await chooserPromise).setFiles({
       name: 'users.zip',
       mimeType: 'application/zip',
