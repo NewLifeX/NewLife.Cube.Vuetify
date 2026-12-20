@@ -48,6 +48,26 @@ test.describe('导航与布局交互', () => {
     await expect(page.locator('.v-data-table')).toBeVisible();
   });
 
+  test('刷新恢复的旧页签标题按当前菜单纠正', async ({ page }) => {
+    await page.goto('/home');
+    await clickMenu(page, '系统管理', '用户');
+    await page.waitForURL('**/Admin/User');
+    await expect(page.locator('.tab-strip [role="tab"]').filter({ hasText: '用户' })).toHaveCount(1);
+
+    await page.evaluate(() => {
+      const raw = sessionStorage.getItem('cube.vuetify.tabs') || '[]';
+      const tabs = JSON.parse(raw) as Array<{ title: string; path: string }>;
+      for (const tab of tabs) if (tab.path === '/Admin/User') tab.title = '旧语言标题';
+      sessionStorage.setItem('cube.vuetify.tabs', JSON.stringify(tabs));
+    });
+    await page.reload();
+
+    const tabs = page.locator('.tab-strip [role="tab"]');
+    await expect(tabs.filter({ hasText: '用户' })).toHaveCount(1);
+    await expect(tabs.filter({ hasText: '旧语言标题' })).toHaveCount(0);
+    await expect(page.locator('.v-data-table')).toBeVisible();
+  });
+
   test('标签右键菜单按目标显示可用动作并保护固定首页', async ({ page }) => {
     await page.goto('/home');
     await clickMenu(page, '系统管理', '用户');

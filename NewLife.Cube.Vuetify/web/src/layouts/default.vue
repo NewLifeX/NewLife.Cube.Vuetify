@@ -283,6 +283,7 @@ import { switchTenant as switchTenantRequest } from '@/utils/tenantApi';
 import { tenantSwitching, TenantSwitchBusyError } from '@/utils/tenantSwitchLock';
 import { toast } from '@/utils/toast';
 import { getTabMenuState, type TabMenuAction } from '@/utils/tabMenu';
+import { refreshTabTitles, resolveTabTitle } from '@/utils/tabTitle';
 import { t } from '@/i18n';
 
 const route = useRoute();
@@ -339,10 +340,16 @@ function ensureHomeTab() {
 }
 
 function tabTitle(): string {
-  const chain = findMenuChain(userStore.menus, route.path);
-  const last = chain.length ? chain[chain.length - 1] : null;
-  const title = last ? last.displayName || last.name : (route.meta.title as string) || route.path;
-  return t(title);
+  const routeTitle = typeof route.meta.title === 'string' ? route.meta.title : '';
+  return resolveTabTitle(userStore.menus ?? [], route.path, routeTitle);
+}
+
+/** 菜单加载完成后统一纠正已打开页签：包括未激活标签的旧语言与旧内部路由名 */
+function syncTabTitles() {
+  const next = refreshTabTitles(tabs.value, userStore.menus ?? [], router);
+  if (next === tabs.value) return;
+  tabs.value = next;
+  saveTabs();
 }
 
 function syncTab() {
@@ -665,6 +672,7 @@ async function init() {
   try {
     await userStore.fetchUserInfo();
     await userStore.fetchMenus();
+    syncTabTitles();
     syncOpenKeys();
   } catch {
     await router.push('/login');
