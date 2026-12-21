@@ -27,13 +27,14 @@ interface ConfigEntry {
 const route = useRoute();
 const router = useRouter();
 
-/** 5 个单对象配置 + 4 个列表型配置（H-04） */
+/** 6 个单对象配置 + 4 个列表型配置（H-04） */
 const items: ConfigEntry[] = [
   { path: '/Admin/Core', label: t('基本设置'), icon: 'mdi-tune' },
   { path: '/Admin/Sys', label: t('系统设置'), icon: 'mdi-cog' },
   { path: '/Admin/Star', label: t('星尘设置'), icon: 'mdi-star-outline' },
   { path: '/Admin/XCode', label: t('数据中间件'), icon: 'mdi-database-cog' },
   { path: '/Admin/Cube', label: t('魔方设置'), icon: 'mdi-cube-outline' },
+  { path: '/Admin/Vuetify', label: t('Vuetify 皮肤设置'), icon: 'mdi-palette-outline' },
   { path: '/Admin/SmsConfig', label: t('短信设置'), icon: 'mdi-message-text-outline' },
   { path: '/Admin/MailConfig', label: t('邮件设置'), icon: 'mdi-email-outline' },
   { path: '/Admin/OAuthConfig', label: t('OAuth设置'), icon: 'mdi-shield-account-outline' },

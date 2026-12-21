@@ -868,8 +868,8 @@ const selectable = computed(() => state.pageSetting?.enableSelect !== false);
 const customToolbar = computed(() => (state.toolbar ?? []).filter((item) => item.kind !== 'custom'));
 /** 需要选中的自定义动作在批量条里执行（C-10） */
 const batchToolbar = computed(() => customToolbar.value.filter((item) => item.requiresSelection));
-/** 配置中心（H-04）：配置页顶部展示 9 个配置入口 */
-const isConfigCenterPath = computed(() => /^\/Admin\/(Core|Sys|Star|XCode|Cube|SmsConfig|MailConfig|OAuthConfig|AccessRule)$/i.test(typePath.value));
+/** 配置中心（H-04）：配置页顶部展示 10 个配置入口 */
+const isConfigCenterPath = computed(() => /^\/Admin\/(Core|Sys|Star|XCode|Cube|Vuetify|SmsConfig|MailConfig|OAuthConfig|AccessRule)$/i.test(typePath.value));
 const exportFormats = EXPORT_FORMATS;
 const developActions = [
   { label: t('备份数据'), value: 'Backup' },

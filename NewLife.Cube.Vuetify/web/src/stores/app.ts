@@ -3,7 +3,9 @@ import type { SiteConfig } from '@newlifex/cube';
 import cubeApi from '@/api';
 import {
   applyDarkMode,
+  hasThemeModePreference,
   loadThemeMode,
+  normalizeDefaultTheme,
   resolveDark,
   saveThemeMode,
   systemPrefersDark,
@@ -39,6 +41,8 @@ export const useAppStore = defineStore('app', {
     /** 当前是否深色（由 themeMode 解析） */
     darkMode: resolveDark(),
     siteConfig: null as SiteConfig | null,
+    /** 皮肤专属设置是否已读取（成功或失败都只读取一次） */
+    skinSettingLoaded: false,
     /** 移动端抽屉是否打开（B-10） */
     mobileDrawer: false,
   }),
@@ -57,10 +61,10 @@ export const useAppStore = defineStore('app', {
       this.collapsed = value;
       saveCollapsed(value);
     },
-    /** 切换主题偏好并持久化 */
-    setThemeMode(mode: ThemeMode) {
+    /** 切换主题偏好并应用；persist=false 用于应用站点默认值而不写入本地偏好 */
+    setThemeMode(mode: ThemeMode, persist = true) {
       this.themeMode = mode;
-      saveThemeMode(mode);
+      if (persist) saveThemeMode(mode);
       this.applyTheme();
     },
     /** 在浅色/深色之间切换（来自顶栏的一键切换） */
@@ -80,6 +84,21 @@ export const useAppStore = defineStore('app', {
     async fetchSiteConfig() {
       const res = await cubeApi.site.getSite();
       if (res.data) this.siteConfig = res.data;
+    },
+    /** 读取皮肤专属设置，仅当用户尚未手动选择主题时应用站点默认明暗主题 */
+    async fetchSkinSetting() {
+      if (this.skinSettingLoaded) return;
+      this.skinSettingLoaded = true;
+      try {
+        const res = await cubeApi.client.get('/Admin/Vuetify');
+        // 兼容直接返回配置对象，以及 { code, data: {...} } 包装
+        const body = res?.data as Record<string, unknown> | undefined;
+        const inner = (body?.data ?? body ?? {}) as Record<string, unknown>;
+        const mode = normalizeDefaultTheme(inner.defaultTheme ?? inner.DefaultTheme);
+        if (mode && !hasThemeModePreference()) this.setThemeMode(mode, false);
+      } catch {
+        /* 皮肤设置读取失败沿用浏览器主题偏好，不阻塞页面 */
+      }
     },
   },
 });

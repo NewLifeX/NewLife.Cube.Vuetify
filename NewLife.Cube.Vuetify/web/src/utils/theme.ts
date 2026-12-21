@@ -35,13 +35,27 @@ export function loadThemeMode(): ThemeMode {
   return 'system';
 }
 
-/** 保存主题偏好 */
+/** 是否已有用户主动选择的主题（未选择时允许应用站点默认值；手动选跟随系统也会保存为 system） */
+export function hasThemeModePreference(): boolean {
+  const store = storage();
+  if (!store) return false;
+  const saved = store.getItem(STORAGE_KEY);
+  return saved === 'light' || saved === 'dark' || saved === 'system';
+}
+
+/** 将皮肤设置的 DefaultTheme 归一为界面主题模式；system 映射为跟随系统，非法值返回 null */
+export function normalizeDefaultTheme(value: unknown): ThemeMode | null {
+  const text = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (text === 'light' || text === 'dark' || text === 'system') return text;
+  return null;
+}
+
+/** 保存主题偏好（仅用户手动切换时调用；站点默认值不落盘） */
 export function saveThemeMode(mode: ThemeMode): void {
   const store = storage();
   if (!store) return;
   try {
-    if (mode === 'system') store.removeItem(STORAGE_KEY);
-    else store.setItem(STORAGE_KEY, mode);
+    store.setItem(STORAGE_KEY, mode);
   } catch {
     /* ignore */
   }

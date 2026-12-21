@@ -5,7 +5,7 @@
         <v-icon icon="mdi-cog-outline" />
         <span class="cube-card-title">{{ t('设置中心') }}</span>
       </v-card-title>
-      <v-card-subtitle>{{ t('5 个单对象配置按元数据表单保存，4 个列表型配置按实体列表维护') }}</v-card-subtitle>
+      <v-card-subtitle>{{ t('6 个单对象配置按元数据表单保存，4 个列表型配置按实体列表维护') }}</v-card-subtitle>
       <v-divider />
       <v-card-text>
         <div class="section-title">{{ t('基本设置') }}</div>
@@ -59,13 +59,14 @@ interface ConfigEntry {
 
 const router = useRouter();
 
-/** 5 个单对象配置（ConfigController，GET {type}/meta 下发 addForm/editForm） */
+/** 6 个单对象配置（ConfigController，GET {type}/meta 下发 addForm/editForm） */
 const singleConfigs: ConfigEntry[] = [
   { path: '/Admin/Core', label: t('基本设置'), icon: 'mdi-tune', desc: t('应用名称、版权、备案与运行参数') },
   { path: '/Admin/Sys', label: t('系统设置'), icon: 'mdi-cog', desc: t('开发模式、日志级别与安全开关') },
   { path: '/Admin/Star', label: t('星尘设置'), icon: 'mdi-star-outline', desc: t('星尘服务地址与节点配置') },
   { path: '/Admin/XCode', label: t('数据中间件'), icon: 'mdi-database-cog', desc: t('SQL 调试、迁移策略与缓存') },
   { path: '/Admin/Cube', label: t('魔方设置'), icon: 'mdi-cube-outline', desc: t('主题、上传限制与安全策略') },
+  { path: '/Admin/Vuetify', label: t('Vuetify 皮肤设置'), icon: 'mdi-palette-outline', desc: t('站点默认明暗主题与 Vuetify 专属外观') },
 ];
 
 /** 4 个列表型配置（实体页，走列表/表单） */
