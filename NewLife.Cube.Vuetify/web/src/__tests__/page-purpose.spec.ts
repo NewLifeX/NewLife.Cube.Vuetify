@@ -55,11 +55,10 @@ describe('按用途设计页面：日志审计排版（SPA-66r）', () => {
     expect(isAuditDetailField(field({ name: 'Message', displayName: '消息' }))).toBe(true);
   });
 
-  it('结论列前移，其余列相对顺序不变；非审计页原样返回', () => {
+  it('字段顺序遵循后端 meta.list；非审计页原样返回', () => {
     expect(isAuditList(logFields)).toBe(true);
     const ordered = auditFieldOrder(logFields).map((item) => item.name);
-    expect(ordered[0]).toBe('Success');
-    expect(ordered.slice(1)).toEqual(['Category', 'Action', 'Remark', 'LinkId', 'UserName', 'TraceId', 'CreateTime']);
+    expect(ordered).toEqual(logFields.map((item) => item.name));
 
     const crud = [field({ name: 'Name' }), field({ name: 'Enable', typeName: 'Boolean' })];
     expect(isAuditList(crud)).toBe(false);

@@ -588,7 +588,7 @@ import { createChartRenderer, type ChartInstanceLike } from '@/utils/chartRender
 import { buildQueryDefaults } from '@/utils/queryDefaults';
 import { resolveUserListQuery } from '@/utils/userNav';
 import { cellClampStyle, resolveFixedColumnWidth, shouldClampColumn, usesFluidColumn } from '@/utils/columnWidth';
-import { auditColumnWidth, auditFieldOrder, isAuditList } from '@/utils/pagePurpose';
+import { auditColumnWidth, auditFieldOrder, isAuditList, isAuditResultField } from '@/utils/pagePurpose';
 import { buildTreeRows, detectTreeField } from '@/utils/tree';
 import { downloadImportErrorCsv, readApiEnvelope, readImportReport, type ImportReport } from '@/utils/importReport';
 import { toast } from '@/utils/toast';
@@ -1114,6 +1114,13 @@ function cellRender(field: DataField, record: Record<string, unknown>, full = fa
   if (custom !== null) return custom;
 
   const value = rawFieldValue(record, field);
+  if (auditMode.value && isAuditResultField(field)) {
+    const ok = value === true || value === 1 || value === '1' || value === 'true' || value === 'True';
+    return h('span', { class: ['audit-result-badge', ok ? 'audit-result-badge--success' : 'audit-result-badge--fail'] }, [
+      h('span', { class: 'audit-result-badge__icon', 'aria-hidden': 'true' }, ok ? '✓' : '✕'),
+      h('span', t(ok ? '成功' : '失败')),
+    ]);
+  }
   const link = resolveFieldLink(field, record);
   if (link) {
     if (field.dataAction) {
@@ -2596,6 +2603,33 @@ onBeforeUnmount(() => {
 .cell-json-preview {
   font-family: Consolas, Monaco, monospace;
   font-size: 12px;
+}
+.audit-result-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 11px 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.audit-result-badge__icon {
+  font-size: 11px;
+  line-height: 1;
+}
+.audit-result-badge--success {
+  color: #047857;
+  border-color: #a7f3d0;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+}
+.audit-result-badge--fail {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
 }
 :deep(.v-data-table__td) {
   white-space: nowrap;

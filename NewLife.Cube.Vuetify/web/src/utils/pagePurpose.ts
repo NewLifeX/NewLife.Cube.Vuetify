@@ -74,16 +74,13 @@ export const AUDIT_DETAIL_MAX_WIDTH = 640;
 /**
  * 计算审计排版的列顺序。
  *
- * 结论列提到最前（先看结论再看细节），其它列保持原有相对顺序。
+ * 遵循后端 meta.list 下发的字段顺序；固定阅读动线由 LogController 统一配置，前端不再重排。
  *
  * @param fields 列表字段元数据
  * @returns 重排后的字段列表；非审计页原样返回
  */
 export function auditFieldOrder(fields: DataField[]): DataField[] {
-  if (!isAuditList(fields)) return fields;
-  const results = fields.filter(isAuditResultField);
-  const rest = fields.filter((field) => !isAuditResultField(field));
-  return [...results, ...rest];
+  return fields;
 }
 
 /**
